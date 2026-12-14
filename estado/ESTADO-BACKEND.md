@@ -5,22 +5,26 @@
 ## Qué hace
 
 - `site/` (Cloudflare Pages) muestra catálogo y estado; los lee de esta API.
-- `estado/` guarda productos, imágenes y el estado abierto/cerrado, y sirve el panel de admin.
+- `estado/` es solo API: guarda productos, imágenes y el estado abierto/cerrado, y maneja la sesión del panel.
+- El **panel** es parte de la app React de la tienda: `https://alfayomegastore.com/#/admin` (`site/src/Admin.jsx`, `site/src/admin.css`, se carga aparte). `https://estado.alfayomegastore.com/` redirige ahí.
 - La tienda **nunca depende del backend para cargar**: si no responde, usa el último catálogo guardado en el navegador o `site/src/productos.js`, y la cabecera no muestra estado.
 
 ## API
 
 | Ruta | Acceso | Qué hace |
 |---|---|---|
+| `POST /api/login` | público | `{usuario, clave}` → cookie `ayo_sesion` (30 días). Máx 10 fallos por IP cada 15 min (429). |
+| `POST /api/logout` | público | borra la cookie |
+| `GET /api/sesion` | sesión | 200 si la cookie vale, 401 si no |
 | `GET /api/estado` | público | `{abierta, actualizado}` |
-| `POST /api/estado` | Basic auth | `{"abierta": true/false}` |
+| `POST /api/estado` | sesión | `{"abierta": true/false}` |
 | `GET /api/productos` | público | `{productos, categorias}` |
-| `GET /api/productos/<id>` | Basic auth | un producto |
-| `POST /api/productos` | Basic auth | crear (JSON o multipart con `imagen`) |
-| `POST /api/productos/<id>` | Basic auth | actualizar |
-| `DELETE /api/productos/<id>` | Basic auth | borrar producto e imagen |
+| `GET /api/productos/<id>` | sesión | un producto |
+| `POST /api/productos` | sesión | crear (JSON o multipart con `imagen`) |
+| `POST /api/productos/<id>` | sesión | actualizar |
+| `DELETE /api/productos/<id>` | sesión | borrar producto e imagen |
 | `GET /api/imagen/<id>.webp\|.jpg` | público | imagen |
-| `GET /` | Basic auth | panel (pestañas Productos y Estado) |
+| `GET /` | público | redirige a `PANEL_URL` (por defecto el panel en la tienda) |
 
 Si `productos.json` no existe, la API devuelve los 12 productos de ejemplo (`PRODUCTOS_DEFAULT`).
 
@@ -44,7 +48,11 @@ El CPU del servidor (AMD E1-1500) no tiene SSE4.2, y los binarios de `sharp` mue
 
 ## Credenciales
 
-Usuario del panel `Lander`. La clave **solo** está en el `.env` del servidor y en `estado/CREDENCIALES.local.md` (ignorado por git). El repo es público: nunca pongas la clave en el código, ni como valor por defecto ni en el HTML del panel (el navegador reenvía el Basic auth solo).
+Usuario del panel `Lander`. La clave **solo** está en el `.env` del servidor y en `estado/CREDENCIALES.local.md` (ignorado por git). El repo es público: nunca pongas la clave en el código.
+
+Sesión: cookie `HttpOnly; Secure; SameSite=Strict` con "vence.firma" (HMAC con llave derivada de la clave; nada en disco). Cambiar `ADMIN_PASSWORD` cierra todas las sesiones. No hay Basic auth: todo intento pasa por el límite de `/api/login`. CORS con credenciales solo para los orígenes de la tienda (y `localhost:5173` para desarrollo).
+
+Las imágenes se guardan como `<id>-<marca>.webp|jpg`, un nombre nuevo en cada subida, porque se sirven con caché inmutable de un año.
 
 ## Desplegar cambios
 
@@ -59,4 +67,4 @@ El túnel `alfayomega-debian-lander` ya existe (token en el `.env` del servidor)
 ## Pendiente
 
 - Cargar el catálogo real desde el panel (hoy son los 12 de ejemplo).
-- La clave del panel es corta (9 dígitos) y Basic auth no limita intentos: conviene una más larga.
+- La clave del panel es corta (9 dígitos). Hay límite de intentos, pero conviene una más larga.

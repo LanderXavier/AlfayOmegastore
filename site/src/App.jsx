@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react'
 import { CONTACTO, waLink } from './config'
 import { useEstado, TEXTO_ESTADO } from './useEstado'
 import { useCarrito } from './useCarrito'
@@ -8,6 +8,8 @@ import { mensajePedido } from './pedido'
 import Icon from './Icon'
 
 const catDe = (id) => CATEGORIAS.find((c) => c.id === id)
+// El panel se descarga solo al entrar a #/admin: no pesa en la tienda.
+const Admin = lazy(() => import('./Admin'))
 
 // Ruta mínima por hash: #/ (tienda) y #/p/<id> (producto). Sirve en hosting estático sin configuración.
 function useRuta() {
@@ -228,10 +230,15 @@ function Carrito({ abierto, cerrar, carrito, estado }) {
 }
 
 export default function App() {
+  const ruta = useRuta()
+  if (ruta === 'admin') return <Suspense fallback={<div className="login" aria-busy="true" />}><Admin /></Suspense>
+  return <Tienda ruta={ruta} />
+}
+
+function Tienda({ ruta }) {
   const estado = useEstado()
   const productos = useCatalogo()
   const carrito = useCarrito(productos)
-  const ruta = useRuta()
   const [abierto, setAbierto] = useState(false)
   const [toast, setToast] = useState(null)
   const timer = useRef()

@@ -13,7 +13,7 @@ Este repositorio es **público**: nunca subas `.env`, tokens del túnel ni la cl
 | `anti-slop/` | Auditorías de diseño y su seguimiento. |
 | `Alfa y Omega - Kit de marca/` | Logos, tipografía (Manrope), plantillas, guía de marca. |
 
-Archivos clave de `site/src/`: `App.jsx` (toda la UI), `index.css` (todo el estilo), `useCatalogo.js` (catálogo desde la API, con respaldo), `productos.js` (catálogo de respaldo), `config.js` (contactos y URL del estado), `useEstado.js` (lee el estado), `useCarrito.js` (carrito en localStorage), `pedido.js` (+ test: arma el mensaje de WhatsApp).
+Archivos clave de `site/src/`: `App.jsx` (tienda y rutas), `Admin.jsx` + `admin.css` (panel del dueño en `#/admin`, carga diferida), `index.css` (todo el estilo), `useCatalogo.js` (catálogo desde la API, con respaldo), `productos.js` (catálogo de respaldo), `config.js` (contactos y URL del estado), `useEstado.js` (lee el estado), `useCarrito.js` (carrito en localStorage), `pedido.js` (+ test: arma el mensaje de WhatsApp).
 
 ## Comandos
 
@@ -33,7 +33,7 @@ Para probar la tienda contra un backend local: `VITE_API=http://localhost:8099 n
 ## Cómo está montado
 
 - Dominio `alfayomegastore.com` (y `www`) en Cloudflare Pages, proyecto `alfayomega-tienda`. La tienda debe seguir en línea aunque el servidor casero se apague; no la muevas al servidor.
-- `https://estado.alfayomegastore.com` (backend en debian-lander): `GET /api/estado` y `GET /api/productos` públicos; el panel `/` pide usuario y clave (Basic auth). El dueño cambia el estado y el catálogo **a mano** desde el panel.
+- Panel del dueño: `https://alfayomegastore.com/#/admin` (React, login propio con cookie). Backend/API en `https://estado.alfayomegastore.com` (debian-lander): `GET /api/estado` y `GET /api/productos` públicos, el resto con sesión. El dueño cambia el estado y el catálogo **a mano** desde el panel.
 - El servidor tiene un CPU viejo (AMD E1, sin SSE4.2): nada de dependencias nativas como `sharp`. Las fotos se convierten en el navegador del panel.
 - Si el servidor está apagado, la API da error 1033 de Cloudflare y la cabecera de la tienda simplemente no muestra estado. Es lo esperado.
 - La tienda lee el catálogo de la API y guarda el último en `localStorage`; si el servidor no responde usa ese o `productos.js`. Nunca bloquear la carga esperando al servidor.
@@ -46,12 +46,13 @@ Para probar la tienda contra un backend local: `VITE_API=http://localhost:8099 n
 - Evitar el aspecto "hecho por IA": sin tarjetas de relleno, sin elevación con sombra al pasar el mouse, sin etiquetas en mayúsculas espaciadas, sin caja dentro de caja, sin rayas (—) en los textos, sin cifras ni testimonios inventados.
 - Colores: naranja `#FF5A1F` como relleno (texto carbón encima), carbón `#0D0D0F`, Manrope. Nunca azul + rojo juntos.
 - Hero: titular a la izquierda y texto a la derecha en escritorio; apilado en móvil.
+- Panel: mismo estilo que la tienda. Estado arriba con una sola acción grande; productos en filas (no tarjetas) con interruptor de disponible; editar en cajón lateral; eliminar con confirmación en línea (sin `confirm()`).
 
 ## Pendiente
 
 1. **Catálogo real**: cargarlo desde el panel (`estado.alfayomegastore.com`). Hoy la API sirve los 12 productos de ejemplo.
 2. **Contactos reales**: `site/src/config.js` tiene marcadores (`09xxxxxxxx`, `xxxxx@…`, `xxxxx`). Hasta cambiarlos, los botones de WhatsApp no abren un chat real.
-3. Clave del panel más larga (hoy 9 dígitos, Basic auth sin límite de intentos).
+3. Clave del panel más larga (hoy 9 dígitos; hay límite de 10 intentos por IP cada 15 min).
 4. `site/public/bloque.svg` no lo usa ningún archivo del repo; `site/README.md` es el de la plantilla de Vite.
 
 No presentes la tienda como terminada hasta cerrar 1 y 2. Al publicar cambios: build, deploy a Pages, `git push` a `main`.
