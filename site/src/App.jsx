@@ -1,0 +1,325 @@
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { CONTACTO, waLink } from './config'
+import { useEstado, TEXTO_ESTADO } from './useEstado'
+import { useCarrito } from './useCarrito'
+import { CATEGORIAS, PRODUCTOS, precio } from './productos'
+import { mensajePedido } from './pedido'
+import Icon from './Icon'
+
+const catDe = (id) => CATEGORIAS.find((c) => c.id === id)
+
+// Ruta mínima por hash: #/ (tienda) y #/p/<id> (producto). Sirve en hosting estático sin configuración.
+function useRuta() {
+  const leer = () => window.location.hash.replace(/^#\/?/, '')
+  const [ruta, setRuta] = useState(leer)
+  useEffect(() => {
+    const f = () => { setRuta(leer()); window.scrollTo(0, 0) }
+    window.addEventListener('hashchange', f)
+    return () => window.removeEventListener('hashchange', f)
+  }, [])
+  return ruta
+}
+
+// Un solo lugar para el estado. Si no lo sabemos (cargando o sin red) no mostramos nada en vez de adivinar.
+function Estado({ estado }) {
+  return (
+    <span className={`estado estado--${estado}`} role="status" aria-live="polite">
+      {TEXTO_ESTADO[estado] && <><span className="estado__dot" aria-hidden="true" />{TEXTO_ESTADO[estado]}</>}
+    </span>
+  )
+}
+
+// Sin foto: el dato que decide la compra (primer detalle) en grande, en vez de un ícono suelto.
+// En miniaturas (carrito) el texto no se leería, ahí va el ícono de la categoría.
+function Foto({ p, grande, mini }) {
+  return (
+    <div className={`foto${grande ? ' foto--grande' : ''}${mini ? ' foto--mini' : ''}`}>
+      {p.imagen
+        ? <img src={p.imagen} alt={p.nombre} width="800" height="600" loading="lazy" />
+        : mini
+          ? <Icon name={catDe(p.categoria).icon} size={30} />
+          : <span className="foto__dato" aria-hidden="true">{p.detalles[0]}</span>}
+    </div>
+  )
+}
+
+function Tarjeta({ p, onAgregar }) {
+  return (
+    <li className={`card${p.disponible ? '' : ' card--agotado'}`}>
+      <a href={`#/p/${p.id}`} className="card__link">
+        <Foto p={p} />
+        <span className="card__cat">{catDe(p.categoria).nombre}</span>
+        <h3>{p.nombre}</h3>
+      </a>
+      <div className="card__pie">
+        <span className="precio">{precio(p.precio)}</span>
+        {p.disponible
+          ? <button className="btn btn--icon" onClick={() => onAgregar(p)} aria-label={`Agregar ${p.nombre} al carrito`}><Icon name="plus" size={20} /></button>
+          : <span className="agotado">Agotado</span>}
+      </div>
+    </li>
+  )
+}
+
+function Catalogo({ onAgregar }) {
+  const [busqueda, setBusqueda] = useState('')
+  const [cat, setCat] = useState('todo')
+  const [orden, setOrden] = useState('relevancia')
+
+  const lista = useMemo(() => {
+    const q = busqueda.trim().toLowerCase().normalize('NFD').replace(/\p{M}/gu, '')
+    let l = PRODUCTOS.filter((p) =>
+      (cat === 'todo' || p.categoria === cat) &&
+      (!q || `${p.nombre} ${p.descripcion}`.toLowerCase().normalize('NFD').replace(/\p{M}/gu, '').includes(q)))
+    if (orden === 'menor') l = [...l].sort((a, b) => a.precio - b.precio)
+    if (orden === 'mayor') l = [...l].sort((a, b) => b.precio - a.precio)
+    return [...l.filter((p) => p.disponible), ...l.filter((p) => !p.disponible)]
+  }, [busqueda, cat, orden])
+
+  return (
+    <section id="catalogo" className="catalogo" aria-labelledby="t-catalogo">
+      <div className="wrap">
+        <h2 id="t-catalogo">Catálogo</h2>
+
+        {/* El buscador vive con los filtros: filtra esta lista, no la página. */}
+        <div className="filtros">
+          <label className="buscar">
+            <Icon name="search" size={20} />
+            <span className="buscar__t">Buscar</span>
+            <input type="search" placeholder="celulares, cargadores, audífonos…" value={busqueda}
+              onChange={(e) => setBusqueda(e.target.value)} />
+          </label>
+          <label className="orden">
+            <span className="orden__t">Ordenar por</span>
+            <select value={orden} onChange={(e) => setOrden(e.target.value)}>
+              <option value="relevancia">Destacados</option>
+              <option value="menor">Precio: menor a mayor</option>
+              <option value="mayor">Precio: mayor a menor</option>
+            </select>
+          </label>
+        </div>
+
+        <div className="chips" role="group" aria-label="Filtrar por categoría">
+          {[{ id: 'todo', nombre: 'Todo' }, ...CATEGORIAS].map((c) => (
+            <button key={c.id} className="chip" aria-pressed={cat === c.id} onClick={() => setCat(c.id)}>
+              {c.nombre}
+            </button>
+          ))}
+        </div>
+
+        {lista.length ? (
+          <ul className="grid">
+            {lista.map((p) => <Tarjeta key={p.id} p={p} onAgregar={onAgregar} />)}
+          </ul>
+        ) : (
+          <div className="vacio">
+            <p>{busqueda.trim()
+              ? <><b>No encontramos «{busqueda.trim()}».</b> Puede que sí lo tengamos: pregúntanos.</>
+              : <b>No hay productos en esta categoría por ahora.</b>}</p>
+            <div className="vacio__acciones">
+              <a className="btn" href={waLink(busqueda.trim() ? `¡Hola! ¿Tienen ${busqueda.trim()}?` : '¡Hola! Estoy buscando ')} target="_blank" rel="noopener"><Icon name="chat" /> Preguntar por WhatsApp</a>
+              <button className="btn btn--line" onClick={() => { setBusqueda(''); setCat('todo') }}>Ver todo</button>
+            </div>
+          </div>
+        )}
+      </div>
+    </section>
+  )
+}
+
+function Producto({ p, onAgregar }) {
+  if (!p) return (
+    <section className="wrap ficha-vacia">
+      <h1>Este producto ya no está</h1>
+      <a className="btn" href="#/">Volver a la tienda</a>
+    </section>
+  )
+  return (
+    <section className="wrap ficha">
+      <a className="volver" href="#/"><Icon name="back" size={18} /> Volver a la tienda</a>
+      <div className="ficha__grid">
+        <Foto p={p} grande />
+        <div className="ficha__info">
+          <span className="card__cat">{catDe(p.categoria).nombre}</span>
+          <h1>{p.nombre}</h1>
+          <p className="ficha__precio precio">{precio(p.precio)}</p>
+          <p className="ficha__desc">{p.descripcion}</p>
+          <ul className="ficha__detalles">
+            {p.detalles.map((d) => <li key={d}>{d}</li>)}
+          </ul>
+          <div className="ficha__acciones">
+            {p.disponible
+              ? <button className="btn" onClick={() => onAgregar(p)}><Icon name="cart" /> Agregar al carrito</button>
+              : <span className="agotado agotado--grande">Agotado por ahora</span>}
+            <a className="btn btn--line" href={waLink(`¡Hola! Quiero preguntar por: ${p.nombre}`)} target="_blank" rel="noopener">
+              <Icon name="chat" /> Preguntar
+            </a>
+          </div>
+        </div>
+      </div>
+    </section>
+  )
+}
+
+function Carrito({ abierto, cerrar, carrito, estado }) {
+  const ref = useRef(null)
+  const [nombre, setNombre] = useState('')
+  const [ciudad, setCiudad] = useState('')
+
+  useEffect(() => {
+    const d = ref.current
+    if (abierto && !d.open) d.showModal()
+    if (!abierto && d.open) d.close()
+  }, [abierto])
+
+  const enviar = () => {
+    window.open(waLink(mensajePedido(carrito.lineas, carrito.total, { nombre, ciudad })), '_blank', 'noopener')
+  }
+
+  return (
+    <dialog ref={ref} className="carrito" onClose={cerrar} onClick={(e) => e.target === ref.current && cerrar()} aria-labelledby="t-carrito">
+      <div className="carrito__cabeza">
+        <h2 id="t-carrito">Tu carrito</h2>
+        <button className="btn btn--icon btn--suave" onClick={cerrar} aria-label="Cerrar carrito"><Icon name="x" size={20} /></button>
+      </div>
+
+      {carrito.lineas.length === 0 ? (
+        <div className="carrito__vacio">
+          <Icon name="cart" size={40} />
+          <p>Todavía no agregas nada.</p>
+          <button className="btn" onClick={cerrar}>Ver catálogo</button>
+        </div>
+      ) : (
+        <>
+          <ul className="lineas">
+            {carrito.lineas.map(({ p, cant }) => (
+              <li key={p.id} className="linea">
+                <Foto p={p} mini />
+                <div>
+                  <p className="linea__nombre">{p.nombre}</p>
+                  <p className="precio">{precio(p.precio * cant)}</p>
+                  <div className="cantidad">
+                    <button onClick={() => carrito.poner(p.id, cant - 1)} aria-label={cant === 1 ? `Quitar ${p.nombre}` : 'Uno menos'}><Icon name="minus" size={16} /></button>
+                    <span aria-live="polite">{cant}</span>
+                    <button onClick={() => carrito.poner(p.id, cant + 1)} aria-label="Uno más" disabled={cant >= 20}><Icon name="plus" size={16} /></button>
+                  </div>
+                </div>
+              </li>
+            ))}
+          </ul>
+
+          <div className="carrito__pie">
+            <div className="total"><span>Total</span><span className="precio">{precio(carrito.total)}</span></div>
+            <label className="campo"><span className="campo__t">Tu nombre <span>(opcional)</span></span>
+              <input value={nombre} onChange={(e) => setNombre(e.target.value)} autoComplete="name" maxLength={60} />
+            </label>
+            <label className="campo"><span className="campo__t">Ciudad y dirección de entrega <span>(opcional)</span></span>
+              <input value={ciudad} onChange={(e) => setCiudad(e.target.value)} placeholder="Ej.: Cuenca, Av. Solano y 12 de Abril" maxLength={120} autoComplete="street-address" />
+            </label>
+            {estado === 'cerrada' && <p className="aviso">Ahora estamos cerrados. Envía tu pedido igual y te respondemos apenas abramos.</p>}
+            <button className="btn btn--full" onClick={enviar}><Icon name="chat" /> Enviar pedido por WhatsApp</button>
+            <p className="nota">Te confirmamos por WhatsApp el precio final, el envío por Servientrega u otro courier y el tiempo de entrega.</p>
+          </div>
+        </>
+      )}
+    </dialog>
+  )
+}
+
+export default function App() {
+  const estado = useEstado()
+  const carrito = useCarrito()
+  const ruta = useRuta()
+  const [abierto, setAbierto] = useState(false)
+  const [toast, setToast] = useState(null)
+  const timer = useRef()
+
+  const agregar = (p) => {
+    carrito.agregar(p.id)
+    setToast(p.nombre)
+    clearTimeout(timer.current)
+    timer.current = setTimeout(() => setToast(null), 2200)
+  }
+
+  const productoId = ruta.startsWith('p/') ? ruta.slice(2) : null
+
+  return (
+    <>
+      <a className="skip" href="#contenido">Saltar al contenido</a>
+
+      <header className="top">
+        <div className="wrap top__inner">
+          <a href="#/" className="top__logo" aria-label="Alfa y Omega, Tienda Tecnológica, inicio">
+            <img src="/logo-horizontal-negativo.svg" alt="" width="150" height="50" />
+          </a>
+          <Estado estado={estado} />
+          <button className="carro-btn" onClick={() => setAbierto(true)} aria-label={`Abrir carrito, ${carrito.cantidad} productos`}>
+            <Icon name="cart" />
+            {carrito.cantidad > 0 && <span className="carro-btn__n">{carrito.cantidad}</span>}
+          </button>
+        </div>
+      </header>
+
+      <main id="contenido">
+        {productoId ? (
+          <Producto p={PRODUCTOS.find((x) => x.id === productoId)} onAgregar={agregar} />
+        ) : (
+          <>
+            <section className="hero">
+              <div className="wrap">
+                <h1>Tecnología para tu casa y tu&nbsp;trabajo.</h1>
+                <p className="hero__lead">Pide en línea, te confirmamos por WhatsApp y te lo enviamos a cualquier ciudad del Ecuador. Antes de venderte algo, te decimos si de verdad lo necesitas.</p>
+              </div>
+            </section>
+
+            <Catalogo onAgregar={agregar} />
+
+            <section className="promesa">
+              <div className="wrap">
+                <blockquote><p>Si hay una opción más barata que te sirve igual, te la decimos.</p></blockquote>
+                <p className="promesa__nota">Preferimos que vuelvas a que te lleves algo que no usas.</p>
+              </div>
+            </section>
+          </>
+        )}
+
+      </main>
+
+      {/* Cierre: contacto + pie en un solo bloque. WhatsApp es el canal de pedidos (guía de marca), por eso es la única acción grande. */}
+      <footer id="contacto" className="cierre">
+        <div className="wrap">
+          <div className="cierre__grid">
+            <h2>Cuéntanos qué estás buscando.</h2>
+            <div className="cierre__accion">
+              <p className="cierre__lead">Te decimos precio, disponibilidad y cuánto tarda en llegar a tu ciudad.</p>
+              <a className="btn btn--xl" href={waLink('¡Hola! Estoy buscando ')} target="_blank" rel="noopener">
+                <Icon name="chat" /> Escribir por WhatsApp
+              </a>
+              <p className="cierre__otros">
+                <span>WhatsApp <a href={waLink()} target="_blank" rel="noopener">{CONTACTO.whatsapp}</a></span>
+                <span>Correo <a href={`mailto:${CONTACTO.correo}`}>{CONTACTO.correo}</a></span>
+                <span>Instagram <a href={`https://instagram.com/${CONTACTO.instagram}`} target="_blank" rel="noopener">@{CONTACTO.instagram}</a></span>
+              </p>
+            </div>
+          </div>
+          <div className="cierre__pie">
+            <img src="/logo-horizontal-negativo.svg" alt="Alfa y Omega, Tienda Tecnológica" width="150" height="50" loading="lazy" />
+            <p>Envíos a todo Ecuador por Servientrega u otro courier · © {new Date().getFullYear()} Alfa y Omega</p>
+          </div>
+        </div>
+      </footer>
+
+      {carrito.cantidad > 0 && !abierto && (
+        <button className="barra-carrito" onClick={() => setAbierto(true)}>
+          <Icon name="cart" /> Ver carrito ({carrito.cantidad}) · {precio(carrito.total)}
+        </button>
+      )}
+
+      <div className={`toast${toast ? ' toast--on' : ''}`} role="status" aria-live="polite">
+        {toast && <>Agregado: <b>{toast}</b></>}
+      </div>
+
+      <Carrito abierto={abierto} cerrar={() => setAbierto(false)} carrito={carrito} estado={estado} />
+    </>
+  )
+}

@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Estado · Alfa y Omega</title>
+<meta name="robots" content="noindex">
+<link rel="icon" href="https://alfayomegastore.com/favicon.svg" type="image/svg+xml">
+<style>
+  /* Manrope y logo servidos desde la tienda (misma marca, un solo origen de archivos). */
+  @font-face{font-family:'Manrope';src:url('https://alfayomegastore.com/fonts/manrope.woff2') format('woff2');font-weight:200 800;font-display:swap}
+  :root{--naranja:#FF5A1F;--naranja-hover:#FF7240;--carbon:#0D0D0F;--gris:#F2F2F0;--texto2:#6E6E73;--verde:#1F9D55}
+  *{box-sizing:border-box}body{margin:0;min-height:100dvh;display:grid;place-items:center;background:var(--carbon);color:#fff;font:400 16px/1.5 'Manrope',system-ui,sans-serif;padding:24px}
+  main{width:100%;max-width:380px;text-align:center}
+  .marca{display:block;width:168px;height:auto;margin:0 auto 40px}
+  .estado{font-size:14px;letter-spacing:.26em;text-transform:uppercase;color:#bbb}
+  .grande{font-weight:800;font-size:56px;letter-spacing:-.04em;margin:4px 0 8px}
+  .abierta .grande{color:#4ADE80}.cerrada .grande{color:#bbb}
+  .cuando{color:#999;font-size:14px;margin-bottom:40px;min-height:21px}
+  button{width:100%;min-height:72px;border:0;border-radius:20px;font:800 22px 'Manrope',system-ui;cursor:pointer;background:var(--naranja);color:var(--carbon);transition:background .2s,transform .15s}
+  button:hover:not(:disabled){background:var(--naranja-hover)}button:active:not(:disabled){transform:scale(.98)}
+  button:focus-visible{outline:3px solid #fff;outline-offset:3px}button:disabled{opacity:.5;cursor:wait}
+  @media (prefers-reduced-motion:reduce){button{transition:none}}
+  .error{color:#ff8a65;min-height:24px;margin-top:16px}
+</style></head>
+<body><main id="m">
+  <img class="marca" src="https://alfayomegastore.com/logo-horizontal-negativo.svg" alt="Alfa y Omega, Tienda Tecnológica" width="168" height="56">
+  <h1 class="estado" style="font-weight:600;margin:0">La tienda está</h1>
+  <div class="grande" id="g" role="status">…</div>
+  <div class="cuando" id="c"></div>
+  <button id="b" disabled>Cargando</button>
+  <div class="error" id="e" role="alert"></div>
+</main>
+<script>
+let abierta=null;
+const pintar=(d)=>{abierta=d.abierta;m.className=abierta?'abierta':'cerrada';g.textContent=abierta?'Abierta':'Cerrada';
+  c.textContent=d.actualizado?'Cambiado '+new Date(d.actualizado).toLocaleString('es-EC',{dateStyle:'medium',timeStyle:'short'}):'';
+  b.textContent=abierta?'Cerrar tienda':'Abrir tienda';b.disabled=false;};
+fetch('/api/estado').then(r=>r.json()).then(pintar).catch(()=>e.textContent='No se pudo leer el estado');
+b.onclick=async()=>{b.disabled=true;e.textContent='';
+  try{const r=await fetch('/api/estado',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({abierta:!abierta})});
+    if(!r.ok)throw 0;pintar(await r.json());}catch{e.textContent='No se guardó. Intenta otra vez.';b.disabled=false;}};
+</script></body></html>

@@ -1,0 +1,20 @@
+services:
+  app:
+    image: node:20-alpine
+    working_dir: /app
+    command: node server.js
+    volumes:
+      - ./server.js:/app/server.js:ro
+      - ./admin.html:/app/admin.html:ro
+      - ./data:/data
+    environment:
+      ADMIN_USER: ${ADMIN_USER}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD}
+    restart: unless-stopped
+  tunnel:
+    image: cloudflare/cloudflared:latest
+    command: tunnel --no-autoupdate run
+    environment:
+      TUNNEL_TOKEN: ${TUNNEL_TOKEN}
+    depends_on: [app]
+    restart: unless-stopped
