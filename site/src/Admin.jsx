@@ -194,7 +194,7 @@ function Panel({ seccion, yo, onSalir, onVencida }) {
   }, [onVencida])
 
   const cargar = useCallback(() => {
-    api('/api/productos').then((d) => setProductos(d.productos)).catch((e) => setErrorLista(mensaje(e)))
+    api('/api/productos').then((d) => setProductos(d.productos.filter((p) => p?.id && typeof p.nombre === 'string' && Number.isFinite(p.precio)))) // uno dañado no debe tumbar el panel.catch((e) => setErrorLista(mensaje(e)))
     api('/api/estado').then(setEstado).catch(() => setEstado(false))
   }, [])
   useEffect(() => { cargar() }, [cargar])

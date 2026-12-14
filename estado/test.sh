@@ -95,6 +95,9 @@ auth -H 'Content-Type: application/json' -d "{\"imagenes\":[\"$W2\"],\"originale
 [ "$(curl -s -D - -o /dev/null $BASE/api/imagen/$O1 | grep -ci 'access-control-allow-origin: \*')" = 1 ] && echo "  ✓ fotos con CORS para abrirlas en el panel" || { echo "  ✗ CORS fotos"; kill $P; exit 1; }
 [ "$(curl -s -o /dev/null -w '%{http_code}' -b $J -H 'Content-Type: application/json' -d "{\"imagenes\":[\"$W2\"],\"originales\":[]}" $BASE/api/productos/test-img)" = 400 ] && echo "  ✓ originales que no calzan rechazados" || { echo "  ✗ originales sin validar"; kill $P; exit 1; }
 
+[ "$(curl -s -o /dev/null -w '%{http_code}' -b $J -H 'Content-Type: application/json' -d '{}' $BASE/api/productos)" = 400 ] && echo "  ✓ producto vacío rechazado" || { echo "  ✗ producto vacío aceptado"; kill $P; exit 1; }
+[ "$(curl -s -o /dev/null -w '%{http_code}' -b $J -F nombre=x -F precio=1 $BASE/api/productos)" = 400 ] && echo "  ✓ formato viejo (multipart) rechazado" || { echo "  ✗ multipart aceptado"; kill $P; exit 1; }
+
 # Nombres de archivo e ids raros se rechazan
 [ "$(curl -s -o /dev/null -w '%{http_code}' --path-as-is $BASE/api/imagen/..)" = 404 ] && echo "  ✓ /api/imagen/.. rechazado" || { echo "  ✗ imagen sin validar"; kill $P; exit 1; }
 [ "$(curl -s -o /dev/null -w '%{http_code}' -b $J -H 'Content-Type: application/json' -d '{"id":"../x","nombre":"x","precio":1,"categoria":"audio"}' $BASE/api/productos)" = 400 ] && echo "  ✓ id con ../ rechazado" || { echo "  ✗ id sin validar"; kill $P; exit 1; }

@@ -57,6 +57,10 @@ Para probar la tienda contra un backend local: `VITE_API=http://localhost:8099 n
 
 No presentes la tienda como terminada hasta cerrar 1 y 2. Al publicar cambios: build, deploy a Pages, `git push` a `main`.
 
+## Al publicar cambios de API
+
+Sube el servidor (`estado/`) y la tienda (`site/`) **en el mismo momento**: un panel viejo abierto en un navegador puede mandar el formato anterior. El servidor valida cada producto (nombre, precio > 0, categoría) y el panel ignora productos dañados para no quedarse en blanco.
+
 ## SEO
 
 `site/src/seo.js` pone título, descripción, canonical, Open Graph y schema.org (Store / Product) por página. `site/functions/sitemap.xml.js` (Pages Function, gratis) arma el sitemap con los productos de la API. `robots.txt` bloquea `/admin`; la API manda `X-Robots-Tag: noindex`. Search Console: propiedad de dominio `alfayomegastore.com`, sitemap `https://alfayomegastore.com/sitemap.xml`.

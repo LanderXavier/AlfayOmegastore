@@ -34,6 +34,14 @@ function guardarImagen(buf, id) {
   return nombre;
 }
 
+// Un producto sin nombre o sin precio rompe la tienda y el panel: se rechaza aquí. Al editar, solo se revisa lo que llega.
+function errorProducto(f, nuevo) {
+  if ((nuevo || f.nombre !== undefined) && (typeof f.nombre !== 'string' || !f.nombre.trim() || f.nombre.length > 120)) return 'Falta el nombre del producto.';
+  if ((nuevo || f.precio !== undefined) && !(Number(f.precio) > 0 && Number.isFinite(Number(f.precio)))) return 'El precio debe ser un número mayor que 0.';
+  if ((nuevo || f.categoria !== undefined) && !CATEGORIAS.some((c) => c.id === f.categoria)) return 'Elige una categoría.';
+  return null;
+}
+
 // Productos viejos tienen solo "imagen"; los nuevos, "imagenes" (hasta 5, la primera es la portada).
 // Cada foto puede tener su original sin recortar y su encuadre, para volver a acomodarla en el panel.
 const fotosDe = (p) => p.imagenes || (p.imagen ? [p.imagen] : []);
@@ -366,6 +374,8 @@ async function handleProductoCreate(fields, res, cors) {
     if (fields.id && productos.find(p => p.id === id)) {
       return json(req, res, 409, { error: 'El ID ya existe' }, cors);
     }
+    const error = errorProducto(fields, true);
+    if (error) return json(req, res, 400, { error }, cors);
     const imagenes = validarFotos(fields.imagenes) || [];
     const originales = validarOriginales(fields.originales, imagenes.length);
     const nuevo = {
@@ -395,6 +405,8 @@ async function handleProductoUpdate(id, fields, res, cors) {
     const productos = leerJSON(FILE_PRODUCTOS, PRODUCTOS_DEFAULT);
     const idx = productos.findIndex(p => p.id === id);
     if (idx === -1) return json(req, res, 404, { error: 'No encontrado' }, cors);
+    const error = errorProducto(fields, false);
+    if (error) return json(req, res, 400, { error }, cors);
     const antes = archivosDe(productos[idx]);
     const nuevas = validarFotos(fields.imagenes);
     const imagenes = nuevas ?? fotosDe(productos[idx]);
