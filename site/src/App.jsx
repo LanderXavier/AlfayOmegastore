@@ -2,6 +2,7 @@ import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react'
 import { flushSync } from 'react-dom'
 import { waLink } from './config'
 import { useTienda } from './useTienda'
+import { ponerSeo, tiendaLd, productoLd } from './seo'
 import { useEstado, TEXTO_ESTADO } from './useEstado'
 import { useCarrito } from './useCarrito'
 import { CATEGORIAS, precio } from './productos'
@@ -10,23 +11,27 @@ import { mensajePedido } from './pedido'
 import Icon from './Icon'
 
 const catDe = (id) => CATEGORIAS.find((c) => c.id === id)
-// El panel se descarga solo al entrar a #/admin: no pesa en la tienda.
+// El panel se descarga solo al entrar a /admin: no pesa en la tienda.
 const Admin = lazy(() => import('./Admin'))
 
-// Ruta mínima por hash: #/ (tienda) y #/p/<id> (producto). Sirve en hosting estático sin configuración.
-// Al cambiar de página: transición nativa del navegador (la foto de la tarjeta crece hasta la ficha) y
-// cada ruta recuerda su scroll, así "Volver" deja el catálogo donde estabas. Sin soporte o con
-// movimiento reducido, el cambio es inmediato.
+// Rutas con direcciones normales (/, /p/<id>, /admin...) para que Google indexe cada producto.
+// Pages sirve index.html en cualquier ruta. Los enlaces viejos con # (/#/p/x) se convierten al cargar.
+if (window.location.hash.startsWith('#/')) history.replaceState(null, '', window.location.hash.slice(1))
+const leerRuta = () => decodeURIComponent(window.location.pathname).replace(/^\/+|\/+$/g, '')
+
+// Al cambiar de página: transición nativa (la foto de la tarjeta crece hasta la ficha) y cada ruta
+// recuerda su scroll, así "Volver" deja el catálogo donde estabas. Sin soporte o con movimiento reducido, inmediato.
 const scrollDe = {}
 function useRuta() {
-  const leer = () => window.location.hash.replace(/^#\/?/, '')
-  const [ruta, setRuta] = useState(leer)
+  const [ruta, setRuta] = useState(leerRuta)
   useEffect(() => {
-    let actual = leer()
-    const f = () => {
-      if (window.location.hash && !window.location.hash.startsWith('#/')) return // anclas como #contenido
+    let actual = leerRuta()
+    const ir = () => {
+      // Un enlace viejo con # abierto con la tienda ya cargada llega como popstate: se convierte aquí.
+      if (window.location.hash.startsWith('#/')) history.replaceState(null, '', window.location.hash.slice(1))
+      const nueva = leerRuta()
+      if (nueva === actual) return
       scrollDe[actual] = window.scrollY
-      const nueva = leer()
       actual = nueva
       const aplicar = () => {
         flushSync(() => setRuta(nueva))
@@ -35,8 +40,19 @@ function useRuta() {
       if (document.startViewTransition && !matchMedia('(prefers-reduced-motion: reduce)').matches) document.startViewTransition(aplicar)
       else aplicar()
     }
-    window.addEventListener('hashchange', f)
-    return () => window.removeEventListener('hashchange', f)
+    // Enlaces internos sin recargar la página. Se respetan nueva pestaña, teclas modificadoras y anclas (#contenido).
+    const clic = (e) => {
+      const a = e.target.closest('a[href]')
+      if (!a || e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return
+      if (a.target || a.origin !== window.location.origin || (a.hash && a.pathname === window.location.pathname)) return
+      e.preventDefault()
+      if (a.pathname === window.location.pathname) return
+      history.pushState(null, '', a.pathname)
+      ir()
+    }
+    document.addEventListener('click', clic)
+    window.addEventListener('popstate', ir)
+    return () => { document.removeEventListener('click', clic); window.removeEventListener('popstate', ir) }
   }, [])
   return ruta
 }
@@ -68,7 +84,7 @@ function Foto({ p, grande, mini }) {
 function Tarjeta({ p, onAgregar }) {
   return (
     <li className={`card${p.disponible ? '' : ' card--agotado'}`}>
-      <a href={`#/p/${p.id}`} className="card__link">
+      <a href={`/p/${encodeURIComponent(p.id)}`} className="card__link">
         <Foto p={p} />
         <span className="card__cat">{catDe(p.categoria).nombre}</span>
         <h3>{p.nombre}</h3>
@@ -153,12 +169,12 @@ function Producto({ p, onAgregar }) {
   if (!p) return (
     <section className="wrap ficha-vacia">
       <h1>Este producto ya no está</h1>
-      <a className="btn" href="#/">Volver a la tienda</a>
+      <a className="btn" href="/">Volver a la tienda</a>
     </section>
   )
   return (
     <section className="wrap ficha">
-      <a className="volver" href="#/"><Icon name="back" size={18} /> Volver a la tienda</a>
+      <a className="volver" href="/"><Icon name="back" size={18} /> Volver a la tienda</a>
       <div className="ficha__grid">
         <Foto p={p} grande />
         <div className="ficha__info">
@@ -271,6 +287,21 @@ function Tienda({ ruta }) {
   }
 
   const productoId = ruta.startsWith('p/') ? ruta.slice(2) : null
+  const producto = productoId && productos.find((x) => x.id === productoId)
+
+  useEffect(() => {
+    if (producto) {
+      const imagen = producto.imagen && new URL(producto.imagen, window.location.href).href
+      ponerSeo({
+        titulo: `${producto.nombre} · ${precio(producto.precio)} · Alfa y Omega`,
+        descripcion: `${producto.descripcion || producto.detalles.join(', ')} Envíos a todo Ecuador desde Quito.`.slice(0, 160),
+        ruta: `/p/${encodeURIComponent(producto.id)}`, imagen, datos: productoLd(producto, imagen),
+      })
+    } else {
+      const descripcion = 'Tienda tecnológica en Quito: celulares, accesorios, audio y equipos para casa y oficina. Envíos a todo Ecuador y te decimos si de verdad lo necesitas.'
+      ponerSeo({ titulo: 'Alfa y Omega · Tienda Tecnológica en Quito · Envíos a todo Ecuador', descripcion, ruta: '/', datos: tiendaLd(descripcion) })
+    }
+  }, [producto])
 
   return (
     <>
@@ -278,7 +309,7 @@ function Tienda({ ruta }) {
 
       <header className="top">
         <div className="wrap top__inner">
-          <a href="#/" className="top__logo" aria-label="Alfa y Omega, Tienda Tecnológica, inicio">
+          <a href="/" className="top__logo" aria-label="Alfa y Omega, Tienda Tecnológica, inicio">
             <img src="/logo-horizontal-negativo.svg" alt="" width="150" height="50" />
           </a>
           <Estado estado={estado} />
@@ -290,7 +321,7 @@ function Tienda({ ruta }) {
       </header>
 
       <main id="contenido">
-        {productoId && <Producto p={productos.find((x) => x.id === productoId)} onAgregar={agregar} />}
+        {productoId && <Producto p={producto} onAgregar={agregar} />}
         {/* La tienda queda montada (oculta) mientras ves una ficha: al volver conserva búsqueda y filtros. */}
         <div hidden={!!productoId}>
             <section className="hero">

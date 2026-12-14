@@ -1,4 +1,4 @@
-/* Panel del dueño (#/admin). Reusa botones, campos y colores de la tienda; aquí solo lo que es del panel. */
+/* Panel del dueño (/admin). Reusa botones, campos y colores de la tienda; aquí solo lo que es del panel. */
 
 .btn:disabled { opacity: .55; cursor: not-allowed; transform: none; }
 .btn--peligro { background: #B42318; color: var(--blanco); }

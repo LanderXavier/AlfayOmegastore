@@ -205,11 +205,12 @@ if (!fs.existsSync(IMG_DIR)) {
   fs.mkdirSync(IMG_DIR, { recursive: true });
 }
 
-// El panel es parte de la app React de la tienda (alfayomegastore.com/#/admin); aquí solo vive la API.
-const PANEL_URL = process.env.PANEL_URL || 'https://alfayomegastore.com/#/admin';
+// El panel es parte de la app React de la tienda (alfayomegastore.com/admin); aquí solo vive la API.
+const PANEL_URL = process.env.PANEL_URL || 'https://alfayomegastore.com/admin';
 
 // --- Servidor HTTP ---
 const server = http.createServer(async (req, res) => {
+  res.setHeader('X-Robots-Tag', 'noindex'); // la API no es para Google: lo público es alfayomegastore.com
   const url = req.url.split('?')[0];
   const method = req.method;
   const origin = req.headers.origin;

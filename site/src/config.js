@@ -1,4 +1,4 @@
-// Datos de la tienda: se editan desde el panel (#/admin/datos). Estos son el respaldo si el servidor no responde.
+// Datos de la tienda: se editan desde el panel (/admin/datos). Estos son el respaldo si el servidor no responde.
 // useTienda() los reemplaza en este mismo objeto con lo que diga la API.
 export const TIENDA = {
   whatsapp: '09xxxxxxxx', // número local, se convierte a wa.me/593...

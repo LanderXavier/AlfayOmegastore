@@ -6,7 +6,7 @@
 
 - `site/` (Cloudflare Pages) muestra catálogo y estado; los lee de esta API.
 - `estado/` es solo API: guarda productos, imágenes y el estado abierto/cerrado, y maneja la sesión del panel.
-- El **panel** es parte de la app React de la tienda: `https://alfayomegastore.com/#/admin` (`site/src/Admin.jsx`, `site/src/admin.css`, se carga aparte). `https://estado.alfayomegastore.com/` redirige ahí.
+- El **panel** es parte de la app React de la tienda: `https://alfayomegastore.com/admin` (`site/src/Admin.jsx`, `site/src/admin.css`, se carga aparte). `https://estado.alfayomegastore.com/` redirige ahí.
 - La tienda **nunca depende del backend para cargar**: si no responde, usa el último catálogo guardado en el navegador o `site/src/productos.js`, y la cabecera no muestra estado.
 
 ## API

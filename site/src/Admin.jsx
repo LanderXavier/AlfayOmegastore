@@ -4,7 +4,7 @@ import { CATEGORIAS, precio } from './productos'
 import Icon from './Icon'
 import './admin.css'
 
-// Panel del dueño en #/admin. Los datos viven en el backend de debian-lander; la sesión es una cookie de ese dominio.
+// Panel del dueño en /admin. Los datos viven en el backend de debian-lander; la sesión es una cookie de ese dominio.
 async function api(ruta, op = {}) {
   const r = await fetch(API + ruta, { credentials: 'include', cache: 'no-store', ...op })
   const d = await r.json().catch(() => ({}))
@@ -81,11 +81,11 @@ export default function Admin({ seccion }) {
 }
 
 const Marca = () => (
-  <a href="#/" className="login__marca" aria-label="Alfa y Omega, Tienda Tecnológica, ir a la tienda">
+  <a href="/" className="login__marca" aria-label="Alfa y Omega, Tienda Tecnológica, ir a la tienda">
     <img src="/logo-horizontal-negativo.svg" alt="" width="168" height="56" />
   </a>
 )
-const Volver = () => <a className="login__volver" href="#/"><Icon name="back" size={18} /> Volver a la tienda</a>
+const Volver = () => <a className="login__volver" href="/"><Icon name="back" size={18} /> Volver a la tienda</a>
 
 function CampoClave({ etiqueta, valor, onCambio, autoComplete, oscuro, invalido, ayuda }) {
   const [ver, setVer] = useState(false)
@@ -203,11 +203,11 @@ function Panel({ seccion, yo, onSalir, onVencida }) {
     <div className="adm">
       <header className="top">
         <div className="wrap top__inner">
-          <a href="#/" className="top__logo" aria-label="Alfa y Omega, Tienda Tecnológica, ver la tienda">
+          <a href="/" className="top__logo" aria-label="Alfa y Omega, Tienda Tecnológica, ver la tienda">
             <img src="/logo-horizontal-negativo.svg" alt="" width="150" height="50" />
           </a>
           <span className="top__yo">{yo?.usuario}</span>
-          <a className="top__link" href="#/">Ver tienda</a>
+          <a className="top__link" href="/">Ver tienda</a>
           <button className="btn btn--ghost btn--sm" onClick={onSalir}><Icon name="out" size={18} /> Salir</button>
         </div>
       </header>
@@ -217,7 +217,7 @@ function Panel({ seccion, yo, onSalir, onVencida }) {
       <nav className="adm-tabs" aria-label="Secciones del panel">
         <div className="wrap">
           {SECCIONES.map(([id, nombre]) => (
-            <a key={id} href={id === 'productos' ? '#/admin' : `#/admin/${id}`} aria-current={seccion === id ? 'page' : undefined}>{nombre}</a>
+            <a key={id} href={id === 'productos' ? '/admin' : `/admin/${id}`} aria-current={seccion === id ? 'page' : undefined}>{nombre}</a>
           ))}
         </div>
       </nav>
