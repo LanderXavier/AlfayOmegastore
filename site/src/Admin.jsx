@@ -157,6 +157,15 @@ function Panel({ seccion, yo, onSalir, onVencida }) {
   const [toast, setToast] = useState(null)
   const timer = useRef()
 
+  // El editor ocupa una entrada del historial: el botón "atrás" del celular lo cierra en vez de salir del panel.
+  const abrir = (p) => { history.pushState({ editor: true }, ''); setEditando(p) }
+  const cerrar = useCallback(() => (history.state?.editor ? history.back() : setEditando(null)), [])
+  useEffect(() => {
+    const f = () => setEditando(null)
+    window.addEventListener('popstate', f)
+    return () => window.removeEventListener('popstate', f)
+  }, [])
+
   const avisar = useCallback((texto, error = false) => {
     setToast({ texto, error })
     clearTimeout(timer.current)
@@ -229,7 +238,7 @@ function Panel({ seccion, yo, onSalir, onVencida }) {
         <section aria-labelledby="t-productos">
           <div className="adm-cabeza">
             <h2 id="t-productos">Productos {productos && <span className="adm-n">{productos.length}</span>}</h2>
-            <button className="btn" onClick={() => setEditando({})}><Icon name="plus" /> Nuevo producto</button>
+            <button className="btn" onClick={() => abrir({})}><Icon name="plus" /> Nuevo producto</button>
           </div>
 
           {productos?.length > 6 && (
@@ -252,7 +261,7 @@ function Panel({ seccion, yo, onSalir, onVencida }) {
           ) : productos.length === 0 ? (
             <div className="vacio">
               <p><b>Todavía no hay productos.</b> Agrega el primero y aparece en la tienda apenas lo guardes.</p>
-              <div className="vacio__acciones"><button className="btn" onClick={() => setEditando({})}><Icon name="plus" /> Agregar producto</button></div>
+              <div className="vacio__acciones"><button className="btn" onClick={() => abrir({})}><Icon name="plus" /> Agregar producto</button></div>
             </div>
           ) : lista.length === 0 ? (
             <div className="vacio">
@@ -274,7 +283,7 @@ function Panel({ seccion, yo, onSalir, onVencida }) {
                     <input type="checkbox" role="switch" checked={p.disponible} onChange={() => alternar(p)} />
                     <span>Disponible</span>
                   </label>
-                  <button className="btn btn--line btn--sm fila__editar" onClick={() => setEditando(p)} aria-label={`Editar ${p.nombre}`}>
+                  <button className="btn btn--line btn--sm fila__editar" onClick={() => abrir(p)} aria-label={`Editar ${p.nombre}`}>
                     <Icon name="edit" size={18} /><span>Editar</span>
                   </button>
                 </li>
@@ -290,15 +299,15 @@ function Panel({ seccion, yo, onSalir, onVencida }) {
           key={editando.id || 'nuevo'}
           producto={editando}
           conSesion={conSesion}
-          onCerrar={() => setEditando(null)}
+          onCerrar={cerrar}
           onGuardado={(p, nuevo) => {
             setProductos((l) => (nuevo ? [...l, p] : l.map((x) => (x.id === p.id ? p : x))))
-            setEditando(null)
+            cerrar()
             avisar(nuevo ? `Agregado: ${p.nombre}.` : `Guardado: ${p.nombre}.`)
           }}
           onBorrado={(p) => {
             setProductos((l) => l.filter((x) => x.id !== p.id))
-            setEditando(null)
+            cerrar()
             avisar(`Eliminado: ${p.nombre}.`)
           }}
         />
