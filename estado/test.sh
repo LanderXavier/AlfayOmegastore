@@ -103,7 +103,7 @@ curl -sf $BASE/api/tienda | grep -q '"instagram":"alfayomega"' && echo "  ✓ la
 [ "$(curl -s -o /dev/null -w '%{http_code}' -b $J -X POST -d "$(echo "$T" | sed 's/099 123 4567/123/')" $BASE/api/tienda)" = 400 ] && echo "  ✓ WhatsApp inválido rechazado" || { echo "  ✗ validación tienda"; kill $P; exit 1; }
 
 echo "→ Probando administradores..."
-[ "$(curl -s -o /dev/null -w '%{http_code}' -b $J -X POST -d '{"usuario":"ana","clave":"corta"}' $BASE/api/admins)" = 400 ] && echo "  ✓ clave corta rechazada" || { echo "  ✗ clave corta"; kill $P; exit 1; }
+[ "$(curl -s -o /dev/null -w '%{http_code}' -b $J -X POST -d '{"usuario":"ana","clave":"cort"}' $BASE/api/admins)" = 400 ] && echo "  ✓ clave corta rechazada" || { echo "  ✗ clave corta"; kill $P; exit 1; }
 auth -X POST -d '{"usuario":"ana","clave":"una-clave-larga"}' $BASE/api/admins | grep -q '"usuario":"ana"' && echo "  ✓ admin creado" || { echo "  ✗ crear admin"; kill $P; exit 1; }
 grep -q 'una-clave-larga' $ADMINS_FILE && { echo "  ✗ clave en texto plano"; kill $P; exit 1; } || echo "  ✓ clave guardada cifrada"
 JA=$D/ana

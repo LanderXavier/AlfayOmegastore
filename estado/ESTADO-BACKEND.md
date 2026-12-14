@@ -19,7 +19,7 @@
 | `GET /api/tienda` | público | contactos y textos de la tienda (`tienda.json` sobre los valores por defecto) |
 | `POST /api/tienda` | sesión | guarda todos los campos, validados (WhatsApp celular EC, correo, Instagram, largos) |
 | `GET /api/admins` | sesión | lista de administradores (el dueño primero) |
-| `POST /api/admins` | sesión | `{usuario, clave}` (clave ≥ 10) crea un admin |
+| `POST /api/admins` | sesión | `{usuario, clave}` (clave ≥ 5) crea un admin |
 | `DELETE /api/admins/<usuario>` | sesión | quita un admin (nunca el dueño ni a uno mismo) |
 | `POST /api/clave` | sesión | `{actual, nueva}` cambia la clave propia (el dueño la cambia en el `.env`) |
 | `GET /api/estado` | público | `{abierta, actualizado}` |

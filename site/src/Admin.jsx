@@ -589,7 +589,7 @@ function Admins({ yo, conSesion, avisar }) {
   const agregar = async (e) => {
     e.preventDefault()
     setErrorNuevo('')
-    if (!nuevo.usuario.trim() || nuevo.clave.length < 10) return setErrorNuevo('Escribe un usuario y una clave de al menos 10 caracteres.')
+    if (!nuevo.usuario.trim() || nuevo.clave.length < 5) return setErrorNuevo('Escribe un usuario y una clave de al menos 5 caracteres.')
     setOcupado('agregar')
     try {
       setLista(await conSesion(() => enviarJSON('/api/admins', { usuario: nuevo.usuario.trim(), clave: nuevo.clave })))
@@ -610,7 +610,7 @@ function Admins({ yo, conSesion, avisar }) {
   const cambiarClave = async (e) => {
     e.preventDefault()
     setErrorClave('')
-    if (claves.nueva.length < 10) return setErrorClave('La clave nueva debe tener al menos 10 caracteres.')
+    if (claves.nueva.length < 5) return setErrorClave('La clave nueva debe tener al menos 5 caracteres.')
     setOcupado('clave')
     try {
       await conSesion(() => enviarJSON('/api/clave', claves))
@@ -655,7 +655,7 @@ function Admins({ yo, conSesion, avisar }) {
             <span className="campo__t">Usuario</span>
             <input value={nuevo.usuario} onChange={(e) => setNuevo({ ...nuevo, usuario: e.target.value })} autoComplete="off" autoCapitalize="none" spellCheck={false} placeholder="ana" />
           </label>
-          <CampoClave etiqueta="Clave" valor={nuevo.clave} onCambio={(clave) => setNuevo({ ...nuevo, clave })} autoComplete="new-password" ayuda="Al menos 10 caracteres." />
+          <CampoClave etiqueta="Clave" valor={nuevo.clave} onCambio={(clave) => setNuevo({ ...nuevo, clave })} autoComplete="new-password" ayuda="Al menos 5 caracteres." />
           {errorNuevo && <p className="aviso" role="alert">{errorNuevo}</p>}
           <button className="btn" disabled={!!ocupado}>{ocupado === 'agregar' ? 'Agregando…' : 'Agregar administrador'}</button>
         </div>
@@ -666,7 +666,7 @@ function Admins({ yo, conSesion, avisar }) {
           <div className="ajustes__leyenda"><h2 id="t-clave">Cambiar mi clave</h2><span>Tus otras sesiones se cierran al cambiarla.</span></div>
           <div className="ajustes__campos">
             <CampoClave etiqueta="Clave actual" valor={claves.actual} onCambio={(actual) => setClaves({ ...claves, actual })} autoComplete="current-password" />
-            <CampoClave etiqueta="Clave nueva" valor={claves.nueva} onCambio={(nueva) => setClaves({ ...claves, nueva })} autoComplete="new-password" ayuda="Al menos 10 caracteres." />
+            <CampoClave etiqueta="Clave nueva" valor={claves.nueva} onCambio={(nueva) => setClaves({ ...claves, nueva })} autoComplete="new-password" ayuda="Al menos 5 caracteres." />
             {errorClave && <p className="aviso" role="alert">{errorClave}</p>}
             <button className="btn" disabled={!!ocupado}>{ocupado === 'clave' ? 'Guardando…' : 'Cambiar clave'}</button>
           </div>

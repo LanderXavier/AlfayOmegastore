@@ -10,9 +10,7 @@ services:
     environment:
       ADMIN_USER: ${ADMIN_USER:-Lander}
       ADMIN_PASSWORD: ${ADMIN_PASSWORD}
-      PRODUCTOS_FILE: /data/productos.json
-      ESTADO_FILE: /data/estado.json
-      IMG_DIR: /data/productos
+      DATA_DIR: /data # aquí van productos, estado, tienda, usuarios e imágenes
       PORT: 8080
     restart: unless-stopped
     # Healthcheck para que el tunnel sepa cuándo está listo

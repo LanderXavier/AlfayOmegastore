@@ -287,7 +287,7 @@ const server = http.createServer(async (req, res) => {
     const d = await leerCuerpo(req);
     const usuario = typeof d.usuario === 'string' ? d.usuario.trim() : '';
     if (!/^[\w.-]{3,30}$/.test(usuario)) return json(req, res, 400, { error: 'El usuario debe tener de 3 a 30 letras, números, punto, guion o guion bajo, sin espacios.' }, cors);
-    if (typeof d.clave !== 'string' || d.clave.length < 10 || d.clave.length > 200) return json(req, res, 400, { error: 'La clave debe tener al menos 10 caracteres.' }, cors);
+    if (typeof d.clave !== 'string' || d.clave.length < 5 || d.clave.length > 200) return json(req, res, 400, { error: 'La clave debe tener al menos 5 caracteres.' }, cors);
     const admins = leerAdmins();
     if (usuario === USER || admins.some((a) => a.usuario === usuario)) return json(req, res, 409, { error: 'Ese usuario ya existe.' }, cors);
     admins.push({ usuario, hash: await cifrar(d.clave), creado: new Date().toISOString(), creadoPor: yo });
@@ -307,7 +307,7 @@ const server = http.createServer(async (req, res) => {
     if (yo === USER) return json(req, res, 400, { error: 'La clave del dueño se cambia en el .env del servidor.' }, cors);
     const d = await leerCuerpo(req);
     if (typeof d.actual !== 'string' || !(await verificar(yo, d.actual))) return json(req, res, 400, { error: 'Tu clave actual no es esa.' }, cors);
-    if (typeof d.nueva !== 'string' || d.nueva.length < 10 || d.nueva.length > 200) return json(req, res, 400, { error: 'La clave nueva debe tener al menos 10 caracteres.' }, cors);
+    if (typeof d.nueva !== 'string' || d.nueva.length < 5 || d.nueva.length > 200) return json(req, res, 400, { error: 'La clave nueva debe tener al menos 5 caracteres.' }, cors);
     const admins = leerAdmins();
     admins.find((a) => a.usuario === yo).hash = await cifrar(d.nueva);
     guardarJSON(FILE_ADMINS, admins);
