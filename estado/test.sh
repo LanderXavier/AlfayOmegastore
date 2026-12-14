@@ -84,12 +84,16 @@ sube $D/test.png | grep -q '"error"' && echo "  ✓ PNG rechazado" || { echo "  
 W1=$(sube $D/test.webp | grep -o 'foto-[a-z0-9]*\.webp'); W2=$(sube $D/test.webp | grep -o 'foto-[a-z0-9]*\.webp')
 [ "$W1" != "$W2" ] || { echo "  ✗ nombres repetidos"; kill $P; exit 1; }
 NUEVO_IMG=$(auth -H 'Content-Type: application/json' -d "{\"id\":\"test-img\",\"categoria\":\"celulares\",\"nombre\":\"Con Foto\",\"precio\":99,\"disponible\":true,\"detalles\":[\"Test\"],\"imagenes\":[\"$W1\",\"$W2\",\"$JPG\"]}" $BASE/api/productos)
-echo "$NUEVO_IMG" | grep -q "\"imagenes\":\[\"$W1\",\"$W2\",\"$JPG\"\],\"imagen\":\"$W1\"" && echo "  ✓ producto con 3 fotos, la primera es la portada" || { echo "  ✗ varias fotos"; echo "$NUEVO_IMG"; kill $P; exit 1; }
+echo "$NUEVO_IMG" | grep -q "\"imagenes\":\[\"$W1\",\"$W2\",\"$JPG\"\]" && echo "$NUEVO_IMG" | grep -q "\"imagen\":\"$W1\"" && echo "  ✓ producto con 3 fotos, la primera es la portada" || { echo "  ✗ varias fotos"; echo "$NUEVO_IMG"; kill $P; exit 1; }
 [ "$(curl -s -o /dev/null -w '%{http_code}' -b $J -H 'Content-Type: application/json' -d '{"imagenes":["a.webp","b.webp","c.webp","d.webp","e.webp","f.webp"]}' $BASE/api/productos/test-img)" = 400 ] && echo "  ✓ más de 5 fotos rechazado" || { echo "  ✗ más de 5"; kill $P; exit 1; }
 [ "$(curl -s -o /dev/null -w '%{http_code}' -b $J -H 'Content-Type: application/json' -d '{"imagenes":["no-existe.webp"]}' $BASE/api/productos/test-img)" = 400 ] && echo "  ✓ foto que no se subió rechazada" || { echo "  ✗ foto inexistente"; kill $P; exit 1; }
 auth -H 'Content-Type: application/json' -d "{\"imagenes\":[\"$W2\"]}" $BASE/api/productos/test-img >/dev/null
 [ "$(curl -s -o /dev/null -w '%{http_code}' $BASE/api/imagen/$W1)" = 404 ] && [ "$(curl -s -o /dev/null -w '%{http_code}' $BASE/api/imagen/$W2)" = 200 ] && echo "  ✓ quitar fotos borra solo las quitadas" || { echo "  ✗ borrar fotos quitadas"; kill $P; exit 1; }
 NUEVO_IMG=$W2
+O1=$(sube $D/test.webp | grep -o 'foto-[a-z0-9]*\.webp')
+auth -H 'Content-Type: application/json' -d "{\"imagenes\":[\"$W2\"],\"originales\":[\"$O1\"],\"encuadres\":[{\"cx\":0.4,\"cy\":0.3,\"z\":1.5}]}" $BASE/api/productos/test-img | grep -q "\"originales\":\[\"$O1\"\],\"encuadres\":\[{\"cx\":0.4,\"cy\":0.3,\"z\":1.5}\]" && echo "  ✓ guarda original y encuadre para reacomodar" || { echo "  ✗ original/encuadre"; kill $P; exit 1; }
+[ "$(curl -s -D - -o /dev/null $BASE/api/imagen/$O1 | grep -ci 'access-control-allow-origin: \*')" = 1 ] && echo "  ✓ fotos con CORS para abrirlas en el panel" || { echo "  ✗ CORS fotos"; kill $P; exit 1; }
+[ "$(curl -s -o /dev/null -w '%{http_code}' -b $J -H 'Content-Type: application/json' -d "{\"imagenes\":[\"$W2\"],\"originales\":[]}" $BASE/api/productos/test-img)" = 400 ] && echo "  ✓ originales que no calzan rechazados" || { echo "  ✗ originales sin validar"; kill $P; exit 1; }
 
 # Nombres de archivo e ids raros se rechazan
 [ "$(curl -s -o /dev/null -w '%{http_code}' --path-as-is $BASE/api/imagen/..)" = 404 ] && echo "  ✓ /api/imagen/.. rechazado" || { echo "  ✗ imagen sin validar"; kill $P; exit 1; }
@@ -97,7 +101,7 @@ NUEVO_IMG=$W2
 
 # Limpiar test-img: eliminar el producto borra sus fotos
 auth -X DELETE $BASE/api/productos/test-img >/dev/null
-[ "$(curl -s -o /dev/null -w '%{http_code}' $BASE/api/imagen/$W2)" = 404 ] && echo "  ✓ eliminar producto borra sus fotos" || { echo "  ✗ fotos huérfanas"; kill $P; exit 1; }
+[ "$(curl -s -o /dev/null -w '%{http_code}' $BASE/api/imagen/$W2)" = 404 ] && [ "$(curl -s -o /dev/null -w '%{http_code}' $BASE/api/imagen/$O1)" = 404 ] && echo "  ✓ eliminar producto borra sus fotos y originales" || { echo "  ✗ fotos huérfanas"; kill $P; exit 1; }
 
 echo "→ Probando datos de la tienda..."
 curl -sf $BASE/api/tienda | grep -q '"titular"' && echo "  ✓ GET /api/tienda público" || { echo "  ✗ tienda"; kill $P; exit 1; }

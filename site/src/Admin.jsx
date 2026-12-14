@@ -30,12 +30,27 @@ async function recortar(bmp, { cx, cy, z }) {
   c.width = Math.round(Math.min(1600, w))
   c.height = Math.round(c.width * 3 / 4)
   c.getContext('2d').drawImage(bmp, cx * bmp.width - w / 2, cy * bmp.height - h / 2, w, h, 0, 0, c.width, c.height)
-  const enc = (tipo) => new Promise((r) => c.toBlob(r, tipo, 0.82))
-  let b = await enc('image/webp')
-  if (!b || b.type !== 'image/webp') b = await enc('image/jpeg')
-  if (!b || b.size > 2 * 1024 * 1024) throw new Error('No pudimos preparar esa foto. Prueba con otra.')
-  return b
+  return codificar(c)
 }
+// La original (sin recortar, lado mayor 2400 px) se guarda para poder volver a acomodar la foto después.
+async function reducir(bmp) {
+  const k = Math.min(1, 2400 / Math.max(bmp.width, bmp.height))
+  const c = document.createElement('canvas')
+  c.width = Math.round(bmp.width * k)
+  c.height = Math.round(bmp.height * k)
+  c.getContext('2d').drawImage(bmp, 0, 0, c.width, c.height)
+  return codificar(c)
+}
+async function codificar(c) {
+  for (const q of [0.82, 0.6]) { // el servidor acepta hasta 2 MB
+    const enc = (tipo) => new Promise((r) => c.toBlob(r, tipo, q))
+    let b = await enc('image/webp')
+    if (!b || b.type !== 'image/webp') b = await enc('image/jpeg')
+    if (b && b.size <= 2 * 1024 * 1024) return b
+  }
+  throw new Error('No pudimos preparar esa foto. Prueba con otra.')
+}
+const urlFoto = (nombre) => `${API}/api/imagen/${encodeURIComponent(nombre)}`
 
 export default function Admin({ seccion }) {
   // 'cargando' | 'fuera' | 'dentro' | 'sin-servidor'
@@ -361,10 +376,11 @@ function Editor({ producto, conSesion, onCerrar, onGuardado, onBorrado }) {
     descripcion: producto.descripcion || '',
     detalles: (producto.detalles || []).join('\n'),
   }))
-  // Fotos en orden (la primera es la portada): { nombre } ya en el servidor o { blob } recién recortada. Ambas con url.
+  // Fotos en orden (la primera es la portada): { nombre } ya en el servidor o { blob } recién recortada, ambas con url.
+  // original/origBlob: la foto sin recortar; encuadre: { cx, cy, z } con que se recortó. Sirven para volver a acomodarla.
   const [fotos, setFotos] = useState(() => (producto.imagenes || (producto.imagen ? [producto.imagen] : []))
-    .map((nombre) => ({ nombre, url: `${API}/api/imagen/${encodeURIComponent(nombre)}` })))
-  const [cola, setCola] = useState([]) // archivos elegidos que esperan su recorte, de uno en uno
+    .map((nombre, i) => ({ nombre, url: urlFoto(nombre), original: producto.originales?.[i] || null, encuadre: producto.encuadres?.[i] || null })))
+  const [cola, setCola] = useState([]) // fotos que esperan acomodarse, de una en una: { fuente, inicial?, indice? }
   const [encima, setEncima] = useState(false)
   const [errores, setErrores] = useState({})
   const [ocupado, setOcupado] = useState('') // '' | 'guardando' | 'borrando'
@@ -382,7 +398,20 @@ function Editor({ producto, conSesion, onCerrar, onGuardado, onBorrado }) {
     const err = imgs.length < lista.length ? 'Algún archivo no es una foto o pesa más de 25 MB: lo saltamos.'
       : imgs.length > libres ? `Caben 5 fotos por producto: tomamos las primeras ${libres}.` : undefined
     setErrores((x) => ({ ...x, foto: err }))
-    setCola((c) => [...c, ...imgs.slice(0, Math.max(0, libres))])
+    setCola((c) => [...c, ...imgs.slice(0, Math.max(0, libres)).map((fuente) => ({ fuente }))])
+  }
+  // Volver a acomodar: desde la original si la hay; las fotos viejas sin original se acomodan dentro de lo que quedó.
+  const acomodar = (k) => {
+    const x = fotos[k]
+    setCola((c) => [...c, { fuente: x.origBlob || urlFoto(x.original || x.nombre), inicial: x.original || x.origBlob ? x.encuadre : null, indice: k }])
+  }
+  const acomodada = (r) => {
+    const { indice } = cola[0]
+    setFotos((l) => (indice == null ? [...l, r] : l.map((x, i) => (i !== indice ? x : {
+      ...x, nombre: undefined, blob: r.blob, url: r.url, encuadre: r.encuadre,
+      original: x.original || (x.origBlob ? null : x.nombre), // una foto vieja sin original pasa a ser su propia original
+    }))))
+    setCola((c) => c.slice(1))
   }
   const quitar = (k) => setFotos((l) => { if (l[k].blob) URL.revokeObjectURL(l[k].url); return l.filter((_, i) => i !== k) })
   const portada = (k) => setFotos((l) => [l[k], ...l.filter((_, i) => i !== k)])
@@ -397,13 +426,16 @@ function Editor({ producto, conSesion, onCerrar, onGuardado, onBorrado }) {
     if (Object.keys(errs).length) return
     setOcupado('guardando')
     try {
-      const imagenes = []
+      const subir = async (b) => (await conSesion(() => api('/api/imagenes', { method: 'POST', body: b }))).imagen
+      const imagenes = [], originales = [], encuadres = []
       for (const x of fotos) { // de una en una: la conexión de casa del servidor es lenta
-        imagenes.push(x.nombre || (await conSesion(() => api('/api/imagenes', { method: 'POST', body: x.blob }))).imagen)
+        imagenes.push(x.nombre || await subir(x.blob))
+        originales.push(x.original || (x.origBlob ? await subir(x.origBlob) : null))
+        encuadres.push(x.encuadre || null)
       }
       const p = await conSesion(() => enviarJSON(nuevo ? '/api/productos' : `/api/productos/${encodeURIComponent(producto.id)}`, {
         nombre: f.nombre.trim(), categoria: f.categoria, precio: precioN, disponible: f.disponible, descripcion: f.descripcion.trim(),
-        detalles: f.detalles.split('\n').map((s) => s.trim()).filter(Boolean), imagenes,
+        detalles: f.detalles.split('\n').map((s) => s.trim()).filter(Boolean), imagenes, originales, encuadres,
       }))
       onGuardado(p, nuevo)
     } catch (err) {
@@ -443,8 +475,11 @@ function Editor({ producto, conSesion, onCerrar, onGuardado, onBorrado }) {
                 {fotos.map((x, k) => (
                   <li key={x.url} className="fotos__item">
                     <img src={x.url} alt={`Foto ${k + 1}`} width="160" height="120" />
-                    {k === 0 ? <span className="fotos__portada">Portada</span>
-                      : <button type="button" className="fotos__accion" onClick={() => portada(k)}>Hacer portada</button>}
+                    <span className="fotos__acciones">
+                      {k === 0 ? <span className="fotos__portada">Portada</span>
+                        : <button type="button" className="fotos__accion" onClick={() => portada(k)}>Hacer portada</button>}
+                      <button type="button" className="fotos__accion" onClick={() => acomodar(k)} disabled={cola.length > 0}>Acomodar</button>
+                    </span>
                     <button type="button" className="fotos__quitar" onClick={() => quitar(k)} aria-label={`Quitar foto ${k + 1}`}><Icon name="x" size={16} /></button>
                   </li>
                 ))}
@@ -513,9 +548,8 @@ function Editor({ producto, conSesion, onCerrar, onGuardado, onBorrado }) {
         </div>
 
         {cola[0] && (
-          <Recortador key={cola.length + cola[0].name} archivo={cola[0]} quedan={cola.length - 1}
-            onListo={(foto) => { setFotos((l) => [...l, foto]); setCola((c) => c.slice(1)) }}
-            onCancelar={() => setCola((c) => c.slice(1))} />
+          <Recortador key={cola.length} {...cola[0]} quedan={cola.length - 1}
+            onListo={acomodada} onCancelar={() => setCola((c) => c.slice(1))} />
         )}
 
         <div className="editor__pie">
@@ -711,10 +745,10 @@ function Admins({ yo, conSesion, avisar }) {
 
 // Recortador estilo foto de perfil: el marco es la tarjeta de la tienda (4:3). Se arrastra la foto, se acerca con el
 // control o pellizcando, y la cuadrícula de tercios ayuda a centrar. Teclado: flechas mueven, + y - acercan.
-function Recortador({ archivo, quedan, onListo, onCancelar }) {
+function Recortador({ fuente, inicial, indice, quedan, onListo, onCancelar }) {
   const [img, setImg] = useState(null) // { bmp, url }
   const [error, setError] = useState('')
-  const [pos, setPos] = useState({ cx: 0.5, cy: 0.5, z: 1 })
+  const [pos, setPos] = useState(inicial || { cx: 0.5, cy: 0.5, z: 1 })
   const [ocupado, setOcupado] = useState(false)
   const marco = useRef(null)
   const dedos = useRef(new Map())
@@ -722,11 +756,15 @@ function Recortador({ archivo, quedan, onListo, onCancelar }) {
 
   useEffect(() => {
     let url
-    createImageBitmap(archivo)
-      .then((bmp) => { url = URL.createObjectURL(archivo); setImg({ bmp, url }) })
-      .catch(() => setError('No pudimos abrir esa foto. Prueba con otra (JPG, PNG o WebP).'))
+    ;(async () => {
+      // fuente: un archivo recién elegido o la url de una foto ya subida (no-cache: la copia guardada puede no tener CORS)
+      const blob = typeof fuente === 'string' ? await (await fetch(fuente, { cache: 'no-cache' })).blob() : fuente
+      const bmp = await createImageBitmap(blob)
+      url = URL.createObjectURL(blob)
+      setImg({ bmp, url })
+    })().catch(() => setError('No pudimos abrir esa foto. Prueba con otra (JPG, PNG o WebP).'))
     return () => url && URL.revokeObjectURL(url)
-  }, [archivo])
+  }, [fuente])
 
   // Mantiene la foto cubriendo el marco: nunca queda un borde vacío.
   const ajustar = useCallback((p) => {
@@ -769,7 +807,8 @@ function Recortador({ archivo, quedan, onListo, onCancelar }) {
     setOcupado(true)
     try {
       const blob = await recortar(img.bmp, pos)
-      onListo({ blob, url: URL.createObjectURL(blob) })
+      const origBlob = typeof fuente === 'string' || indice != null ? undefined : await reducir(img.bmp)
+      onListo({ blob, url: URL.createObjectURL(blob), encuadre: pos, ...(origBlob && { origBlob }) })
     } catch (err) { setError(err.message); setOcupado(false) }
   }
 
@@ -801,7 +840,7 @@ function Recortador({ archivo, quedan, onListo, onCancelar }) {
         <button type="button" className="btn btn--sm btn--line" onClick={() => setPos((p) => ajustar({ ...p, cx: 0.5, cy: 0.5 }))} disabled={!img}>Centrar</button>
       </div>
       <div className="recorte__pie">
-        <button type="button" className="btn btn--line" onClick={onCancelar} disabled={ocupado}>{error ? 'Seguir' : 'No usar esta'}</button>
+        <button type="button" className="btn btn--line" onClick={onCancelar} disabled={ocupado}>{error ? 'Seguir' : indice != null ? 'Cancelar' : 'No usar esta'}</button>
         {!error && <button type="button" className="btn" onClick={listo} disabled={!img || ocupado}>{ocupado ? 'Preparando…' : 'Usar foto'}</button>}
       </div>
     </div>

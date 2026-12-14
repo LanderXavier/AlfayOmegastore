@@ -206,7 +206,7 @@
 .fotos__item { position: relative; display: grid; gap: 6px; align-content: start; }
 .fotos__item img { width: 100%; aspect-ratio: 4 / 3; object-fit: cover; border-radius: var(--radio-ctrl); background: var(--gris); }
 .fotos__item:first-child img { outline: 2px solid var(--naranja); outline-offset: 2px; }
-.fotos__portada { font-size: .86rem; font-weight: 800; padding-block: 6px; }
+.fotos__portada { font-size: .86rem; font-weight: 800; }
 .fotos__accion { justify-self: start; min-height: 32px; padding: 0; border: 0; background: none; font: 700 .86rem 'Manrope', sans-serif; color: var(--carbon); text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
 .fotos__quitar {
   position: absolute; top: 6px; right: 6px; width: 32px; height: 32px; display: grid; place-items: center;
@@ -243,3 +243,5 @@
   .recorte { padding-inline: 18px; }
   .recorte__pie .btn { flex: 1; }
 }
+.fotos__acciones { display: flex; flex-wrap: wrap; align-items: center; gap: 0 14px; }
+.fotos__accion:disabled { opacity: .45; cursor: not-allowed; }

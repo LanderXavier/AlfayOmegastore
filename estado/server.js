@@ -35,7 +35,19 @@ function guardarImagen(buf, id) {
 }
 
 // Productos viejos tienen solo "imagen"; los nuevos, "imagenes" (hasta 5, la primera es la portada).
+// Cada foto puede tener su original sin recortar y su encuadre, para volver a acomodarla en el panel.
 const fotosDe = (p) => p.imagenes || (p.imagen ? [p.imagen] : []);
+const archivosDe = (p) => [...fotosDe(p), ...(p.originales || []).filter(Boolean)];
+const ENTRE = (v, a, b) => typeof v === 'number' && v >= a && v <= b;
+const validarEncuadres = (l, n) => Array.from({ length: n }, (_, i) => {
+  const e = Array.isArray(l) ? l[i] : null;
+  return e && ENTRE(e.cx, 0, 1) && ENTRE(e.cy, 0, 1) && ENTRE(e.z, 1, 4) ? { cx: e.cx, cy: e.cy, z: e.z } : null;
+});
+function validarOriginales(l, n) {
+  if (l === undefined) return Array(n).fill(null);
+  if (!Array.isArray(l) || l.length !== n) throw Object.assign(new Error('Originales inválidos.'), { status: 400 });
+  return l.map((x) => (x == null ? null : validarFotos([x])[0]));
+}
 const borrarFotos = (nombres) => nombres.forEach((n) => { try { fs.unlinkSync(path.join(IMG_DIR, n)); } catch {} });
 function validarFotos(lista) {
   if (lista === undefined) return undefined;
@@ -153,7 +165,8 @@ const json = (req, res, code, obj, extra = {}) => {
 const enviarArchivo = (res, filepath, mime) => {
   fs.readFile(filepath, (err, data) => {
     if (err) { res.writeHead(404); return res.end('No encontrado'); }
-    res.writeHead(200, { 'Content-Type': mime, 'Cache-Control': 'public, max-age=31536000, immutable' });
+    // CORS abierto: las fotos son públicas y el panel las vuelve a abrir en un canvas para reacomodarlas.
+    res.writeHead(200, { 'Content-Type': mime, 'Cache-Control': 'public, max-age=31536000, immutable', 'Access-Control-Allow-Origin': '*' });
     res.end(data);
   });
 };
@@ -354,6 +367,7 @@ async function handleProductoCreate(fields, res, cors) {
       return json(req, res, 409, { error: 'El ID ya existe' }, cors);
     }
     const imagenes = validarFotos(fields.imagenes) || [];
+    const originales = validarOriginales(fields.originales, imagenes.length);
     const nuevo = {
       id,
       categoria: fields.categoria,
@@ -363,6 +377,8 @@ async function handleProductoCreate(fields, res, cors) {
       descripcion: fields.descripcion || '',
       detalles: typeof fields.detalles === 'string' ? JSON.parse(fields.detalles) : (fields.detalles || []),
       imagenes,
+      originales,
+      encuadres: validarEncuadres(fields.encuadres, imagenes.length),
       imagen: imagenes[0] || null // tiendas con la versión vieja en caché leen solo esta
     };
     productos.push(nuevo);
@@ -379,8 +395,11 @@ async function handleProductoUpdate(id, fields, res, cors) {
     const productos = leerJSON(FILE_PRODUCTOS, PRODUCTOS_DEFAULT);
     const idx = productos.findIndex(p => p.id === id);
     if (idx === -1) return json(req, res, 404, { error: 'No encontrado' }, cors);
-    const antes = fotosDe(productos[idx]);
-    const imagenes = validarFotos(fields.imagenes) ?? antes;
+    const antes = archivosDe(productos[idx]);
+    const nuevas = validarFotos(fields.imagenes);
+    const imagenes = nuevas ?? fotosDe(productos[idx]);
+    const originales = nuevas ? validarOriginales(fields.originales, imagenes.length) : (productos[idx].originales || Array(imagenes.length).fill(null));
+    const encuadres = nuevas ? validarEncuadres(fields.encuadres, imagenes.length) : (productos[idx].encuadres || Array(imagenes.length).fill(null));
     const actualizado = {
       ...productos[idx],
       categoria: fields.categoria ?? productos[idx].categoria,
@@ -390,11 +409,14 @@ async function handleProductoUpdate(id, fields, res, cors) {
       descripcion: fields.descripcion ?? productos[idx].descripcion,
       detalles: fields.detalles ? (typeof fields.detalles === 'string' ? JSON.parse(fields.detalles) : fields.detalles) : productos[idx].detalles,
       imagenes,
+      originales,
+      encuadres,
       imagen: imagenes[0] || null
     };
     productos[idx] = actualizado;
     guardarJSON(FILE_PRODUCTOS, productos);
-    borrarFotos(antes.filter(n => !imagenes.includes(n))); // después de guardar: si algo falla antes, no se pierde ninguna foto
+    const quedan = archivosDe(actualizado);
+    borrarFotos(antes.filter(n => !quedan.includes(n))); // después de guardar: si algo falla antes, no se pierde ninguna foto
     return json(req, res, 200, actualizado, cors);
   }
 
@@ -405,7 +427,7 @@ async function handleProductoUpdate(id, fields, res, cors) {
     if (idx === -1) return json(req, res, 404, { error: 'No encontrado' }, cors);
     const [p] = productos.splice(idx, 1);
     guardarJSON(FILE_PRODUCTOS, productos);
-    borrarFotos(fotosDe(p));
+    borrarFotos(archivosDe(p));
     return json(req, res, 200, { ok: true }, cors);
   }
 

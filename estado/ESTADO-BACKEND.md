@@ -27,7 +27,7 @@
 | `GET /api/productos` | público | `{productos, categorias}` |
 | `GET /api/productos/<id>` | sesión | un producto |
 | `POST /api/imagenes` | sesión | cuerpo = bytes de una foto WebP/JPEG (≤ 2 MB, ya recortada 4:3 en el panel); devuelve `{imagen}` |
-| `POST /api/productos` | sesión | crear (JSON; `imagenes`: hasta 5 nombres devueltos por `/api/imagenes`, la primera es la portada y se copia en `imagen`) |
+| `POST /api/productos` | sesión | crear (JSON; `imagenes`: hasta 5 nombres devueltos por `/api/imagenes`, la primera es la portada y se copia en `imagen`; `originales` y `encuadres` en paralelo para volver a acomodar cada foto) |
 | `POST /api/productos/<id>` | sesión | actualizar |
 | `DELETE /api/productos/<id>` | sesión | borrar producto y sus fotos (al editar, las fotos quitadas también se borran) |
 | `GET /api/imagen/<id>.webp\|.jpg` | público | imagen |
