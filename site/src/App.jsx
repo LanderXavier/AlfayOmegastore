@@ -2,7 +2,8 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { CONTACTO, waLink } from './config'
 import { useEstado, TEXTO_ESTADO } from './useEstado'
 import { useCarrito } from './useCarrito'
-import { CATEGORIAS, PRODUCTOS, precio } from './productos'
+import { CATEGORIAS, precio } from './productos'
+import { useCatalogo } from './useCatalogo'
 import { mensajePedido } from './pedido'
 import Icon from './Icon'
 
@@ -61,20 +62,20 @@ function Tarjeta({ p, onAgregar }) {
   )
 }
 
-function Catalogo({ onAgregar }) {
+function Catalogo({ productos, onAgregar }) {
   const [busqueda, setBusqueda] = useState('')
   const [cat, setCat] = useState('todo')
   const [orden, setOrden] = useState('relevancia')
 
   const lista = useMemo(() => {
     const q = busqueda.trim().toLowerCase().normalize('NFD').replace(/\p{M}/gu, '')
-    let l = PRODUCTOS.filter((p) =>
+    let l = productos.filter((p) =>
       (cat === 'todo' || p.categoria === cat) &&
       (!q || `${p.nombre} ${p.descripcion}`.toLowerCase().normalize('NFD').replace(/\p{M}/gu, '').includes(q)))
     if (orden === 'menor') l = [...l].sort((a, b) => a.precio - b.precio)
     if (orden === 'mayor') l = [...l].sort((a, b) => b.precio - a.precio)
     return [...l.filter((p) => p.disponible), ...l.filter((p) => !p.disponible)]
-  }, [busqueda, cat, orden])
+  }, [productos, busqueda, cat, orden])
 
   return (
     <section id="catalogo" className="catalogo" aria-labelledby="t-catalogo">
@@ -228,7 +229,8 @@ function Carrito({ abierto, cerrar, carrito, estado }) {
 
 export default function App() {
   const estado = useEstado()
-  const carrito = useCarrito()
+  const productos = useCatalogo()
+  const carrito = useCarrito(productos)
   const ruta = useRuta()
   const [abierto, setAbierto] = useState(false)
   const [toast, setToast] = useState(null)
@@ -262,7 +264,7 @@ export default function App() {
 
       <main id="contenido">
         {productoId ? (
-          <Producto p={PRODUCTOS.find((x) => x.id === productoId)} onAgregar={agregar} />
+          <Producto p={productos.find((x) => x.id === productoId)} onAgregar={agregar} />
         ) : (
           <>
             <section className="hero">
@@ -272,7 +274,7 @@ export default function App() {
               </div>
             </section>
 
-            <Catalogo onAgregar={agregar} />
+            <Catalogo productos={productos} onAgregar={agregar} />
 
             <section className="promesa">
               <div className="wrap">

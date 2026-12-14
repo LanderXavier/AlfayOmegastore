@@ -1,10 +1,9 @@
 import { useEffect, useState } from 'react'
-import { PRODUCTOS } from './productos'
 
 const CLAVE = 'ayo-carrito'
 
 // Carrito { [id]: cantidad }, guardado en el navegador.
-export function useCarrito() {
+export function useCarrito(productos) {
   const [items, setItems] = useState(() => {
     try { return JSON.parse(localStorage.getItem(CLAVE)) || {} } catch { return {} }
   })
@@ -17,7 +16,7 @@ export function useCarrito() {
   })
   // Ignora ids que ya no existen en el catálogo (p. ej. tras cambiar productos).
   const lineas = Object.entries(items)
-    .map(([id, cant]) => ({ p: PRODUCTOS.find((x) => x.id === id), cant }))
+    .map(([id, cant]) => ({ p: productos.find((x) => x.id === id), cant }))
     .filter((l) => l.p)
   const total = lineas.reduce((s, l) => s + l.p.precio * l.cant, 0)
   const cantidad = lineas.reduce((s, l) => s + l.cant, 0)

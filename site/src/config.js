@@ -5,7 +5,8 @@ export const CONTACTO = {
   instagram: 'xxxxx',          // usuario sin @
 }
 
-export const ESTADO_URL = 'https://estado.alfayomegastore.com/api/estado'
+export const API = import.meta.env.VITE_API || 'https://estado.alfayomegastore.com' // backend en debian-lander (estado/); VITE_API para probar en local
+export const ESTADO_URL = `${API}/api/estado`
 
 // shortcut: con número de marcador el enlace no abre un chat real; se arregla solo al poner el número.
 export const waLink = (texto = '') =>

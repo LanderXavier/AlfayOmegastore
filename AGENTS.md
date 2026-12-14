@@ -9,11 +9,11 @@ Este repositorio es **público**: nunca subas `.env`, tokens del túnel ni la cl
 | Carpeta | Qué es |
 |---|---|
 | `site/` | Tienda: React 19 + Vite, sin router (rutas por hash `#/` y `#/p/<id>`). Se publica en Cloudflare Pages. |
-| `estado/` | App de abierto/cerrado: Node sin dependencias + cloudflared en docker compose. Corre en el servidor casero `debian-lander`, carpeta `~/alfayomega-estado`. |
+| `estado/` | Backend + panel de admin (Node sin dependencias + cloudflared en docker). Catálogo, imágenes y abierto/cerrado. Corre en el servidor casero `debian-lander`, carpeta `~/alfayomega-estado`. Detalle en `estado/ESTADO-BACKEND.md`. |
 | `anti-slop/` | Auditorías de diseño y su seguimiento. |
 | `Alfa y Omega - Kit de marca/` | Logos, tipografía (Manrope), plantillas, guía de marca. |
 
-Archivos clave de `site/src/`: `App.jsx` (toda la UI), `index.css` (todo el estilo), `productos.js` (catálogo), `config.js` (contactos y URL del estado), `useEstado.js` (lee el estado), `useCarrito.js` (carrito en localStorage), `pedido.js` (+ test: arma el mensaje de WhatsApp).
+Archivos clave de `site/src/`: `App.jsx` (toda la UI), `index.css` (todo el estilo), `useCatalogo.js` (catálogo desde la API, con respaldo), `productos.js` (catálogo de respaldo), `config.js` (contactos y URL del estado), `useEstado.js` (lee el estado), `useCarrito.js` (carrito en localStorage), `pedido.js` (+ test: arma el mensaje de WhatsApp).
 
 ## Comandos
 
@@ -26,14 +26,18 @@ node --test src/pedido.test.js  # test del mensaje de pedido
 npm run build && npx wrangler pages deploy dist --project-name alfayomega-tienda --branch main   # publicar
 ```
 
-`estado/`: `sh test.sh` prueba el servidor local. En el servidor: `docker compose up -d` con `ADMIN_USER`, `ADMIN_PASSWORD` y `TUNNEL_TOKEN` en `.env` (solo allí).
+`estado/`: `sh test.sh` prueba el servidor local. En el servidor: `docker compose up -d` con `ADMIN_USER`, `ADMIN_PASSWORD` y `TUNNEL_TOKEN` en `.env` (solo allí). Detalle y deploy en `estado/ESTADO-BACKEND.md`.
+
+Para probar la tienda contra un backend local: `VITE_API=http://localhost:8099 npx vite`.
 
 ## Cómo está montado
 
 - Dominio `alfayomegastore.com` (y `www`) en Cloudflare Pages, proyecto `alfayomega-tienda`. La tienda debe seguir en línea aunque el servidor casero se apague; no la muevas al servidor.
-- `https://estado.alfayomegastore.com/api/estado` (GET público) devuelve `{"abierta": bool, "actualizado": iso}`. El panel `/` pide usuario y clave (basic auth). El dueño cambia el estado **a mano**; no hay horario automático.
+- `https://estado.alfayomegastore.com` (backend en debian-lander): `GET /api/estado` y `GET /api/productos` públicos; el panel `/` pide usuario y clave (Basic auth). El dueño cambia el estado y el catálogo **a mano** desde el panel.
+- El servidor tiene un CPU viejo (AMD E1, sin SSE4.2): nada de dependencias nativas como `sharp`. Las fotos se convierten en el navegador del panel.
 - Si el servidor está apagado, la API da error 1033 de Cloudflare y la cabecera de la tienda simplemente no muestra estado. Es lo esperado.
-- Futuro: inventario + CRM como API en el servidor que la tienda lea; el front no debe depender de ella para cargar.
+- La tienda lee el catálogo de la API y guarda el último en `localStorage`; si el servidor no responde usa ese o `productos.js`. Nunca bloquear la carga esperando al servidor.
+- Futuro: CRM en el mismo backend.
 
 ## Decisiones de diseño (pedidas por el dueño, 2026-12-14)
 
@@ -45,9 +49,9 @@ npm run build && npx wrangler pages deploy dist --project-name alfayomega-tienda
 
 ## Pendiente
 
-1. **Catálogo real**: `site/src/productos.js` tiene 12 productos de ejemplo. Fotos en `site/public/productos/` con el campo `imagen`; sin foto, la tarjeta muestra el primer `detalle` en grande.
+1. **Catálogo real**: cargarlo desde el panel (`estado.alfayomegastore.com`). Hoy la API sirve los 12 productos de ejemplo.
 2. **Contactos reales**: `site/src/config.js` tiene marcadores (`09xxxxxxxx`, `xxxxx@…`, `xxxxx`). Hasta cambiarlos, los botones de WhatsApp no abren un chat real.
-3. `site/public/bloque.svg` ya no lo usa ningún archivo del repo; puede borrarse si nada externo lo enlaza.
-4. `site/README.md` es el de la plantilla de Vite.
+3. Clave del panel más larga (hoy 9 dígitos, Basic auth sin límite de intentos).
+4. `site/public/bloque.svg` no lo usa ningún archivo del repo; `site/README.md` es el de la plantilla de Vite.
 
 No presentes la tienda como terminada hasta cerrar 1 y 2. Al publicar cambios: build, deploy a Pages, `git push` a `main`.
