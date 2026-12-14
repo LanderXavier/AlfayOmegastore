@@ -1,4 +1,5 @@
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react'
+import { flushSync } from 'react-dom'
 import { CONTACTO, waLink } from './config'
 import { useEstado, TEXTO_ESTADO } from './useEstado'
 import { useCarrito } from './useCarrito'
@@ -12,11 +13,27 @@ const catDe = (id) => CATEGORIAS.find((c) => c.id === id)
 const Admin = lazy(() => import('./Admin'))
 
 // Ruta mínima por hash: #/ (tienda) y #/p/<id> (producto). Sirve en hosting estático sin configuración.
+// Al cambiar de página: transición nativa del navegador (la foto de la tarjeta crece hasta la ficha) y
+// cada ruta recuerda su scroll, así "Volver" deja el catálogo donde estabas. Sin soporte o con
+// movimiento reducido, el cambio es inmediato.
+const scrollDe = {}
 function useRuta() {
   const leer = () => window.location.hash.replace(/^#\/?/, '')
   const [ruta, setRuta] = useState(leer)
   useEffect(() => {
-    const f = () => { setRuta(leer()); window.scrollTo(0, 0) }
+    let actual = leer()
+    const f = () => {
+      if (window.location.hash && !window.location.hash.startsWith('#/')) return // anclas como #contenido
+      scrollDe[actual] = window.scrollY
+      const nueva = leer()
+      actual = nueva
+      const aplicar = () => {
+        flushSync(() => setRuta(nueva))
+        window.scrollTo({ top: scrollDe[nueva] ?? 0, behavior: 'instant' })
+      }
+      if (document.startViewTransition && !matchMedia('(prefers-reduced-motion: reduce)').matches) document.startViewTransition(aplicar)
+      else aplicar()
+    }
     window.addEventListener('hashchange', f)
     return () => window.removeEventListener('hashchange', f)
   }, [])
@@ -36,9 +53,10 @@ function Estado({ estado }) {
 // En miniaturas (carrito) el texto no se leería, ahí va el ícono de la categoría.
 function Foto({ p, grande, mini }) {
   return (
-    <div className={`foto${grande ? ' foto--grande' : ''}${mini ? ' foto--mini' : ''}`}>
+    <div className={`foto${grande ? ' foto--grande' : ''}${mini ? ' foto--mini' : ''}`}
+      style={mini ? undefined : { viewTransitionName: `foto-${p.id}` }}>
       {p.imagen
-        ? <img src={p.imagen} alt={p.nombre} width="800" height="600" loading="lazy" />
+        ? <img src={p.imagen} alt={p.nombre} width="800" height="600" loading={grande ? 'eager' : 'lazy'} />
         : mini
           ? <Icon name={catDe(p.categoria).icon} size={30} />
           : <span className="foto__dato" aria-hidden="true">{p.detalles[0]}</span>}
@@ -270,10 +288,9 @@ function Tienda({ ruta }) {
       </header>
 
       <main id="contenido">
-        {productoId ? (
-          <Producto p={productos.find((x) => x.id === productoId)} onAgregar={agregar} />
-        ) : (
-          <>
+        {productoId && <Producto p={productos.find((x) => x.id === productoId)} onAgregar={agregar} />}
+        {/* La tienda queda montada (oculta) mientras ves una ficha: al volver conserva búsqueda y filtros. */}
+        <div hidden={!!productoId}>
             <section className="hero">
               <div className="wrap">
                 <h1>Tecnología para tu casa y tu&nbsp;trabajo.</h1>
@@ -289,9 +306,7 @@ function Tienda({ ruta }) {
                 <p className="promesa__nota">Preferimos que vuelvas a que te lleves algo que no usas.</p>
               </div>
             </section>
-          </>
-        )}
-
+        </div>
       </main>
 
       {/* Cierre: contacto + pie en un solo bloque. WhatsApp es el canal de pedidos (guía de marca), por eso es la única acción grande. */}

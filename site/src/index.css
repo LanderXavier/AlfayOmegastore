@@ -292,6 +292,17 @@ button.btn { border: 0; cursor: pointer; }
   .grid { grid-template-columns: 1fr; }
 }
 
+/* Cambio de página: la cabecera no se mueve, la foto del producto viaja de la tarjeta a la ficha
+   y el resto sale rápido y entra con un leve ascenso. */
+.top { view-transition-name: cabecera; }
+.foto { view-transition-class: foto; }
+::view-transition-group(.foto) { animation-duration: .42s; animation-timing-function: var(--ease); }
+::view-transition-old(.foto), ::view-transition-new(.foto) { height: 100%; object-fit: cover; }
+::view-transition-old(root) { animation: .16s ease-out both vt-sale; }
+::view-transition-new(root) { animation: .34s var(--ease) .08s both vt-entra; }
+@keyframes vt-sale { to { opacity: 0; } }
+@keyframes vt-entra { from { opacity: 0; transform: translateY(12px); } }
+
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; }
   html { scroll-behavior: auto; }
