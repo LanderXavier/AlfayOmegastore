@@ -26,9 +26,10 @@
 | `POST /api/estado` | sesión | `{"abierta": true/false}` |
 | `GET /api/productos` | público | `{productos, categorias}` |
 | `GET /api/productos/<id>` | sesión | un producto |
-| `POST /api/productos` | sesión | crear (JSON o multipart con `imagen`) |
+| `POST /api/imagenes` | sesión | cuerpo = bytes de una foto WebP/JPEG (≤ 2 MB, ya recortada 4:3 en el panel); devuelve `{imagen}` |
+| `POST /api/productos` | sesión | crear (JSON; `imagenes`: hasta 5 nombres devueltos por `/api/imagenes`, la primera es la portada y se copia en `imagen`) |
 | `POST /api/productos/<id>` | sesión | actualizar |
-| `DELETE /api/productos/<id>` | sesión | borrar producto e imagen |
+| `DELETE /api/productos/<id>` | sesión | borrar producto y sus fotos (al editar, las fotos quitadas también se borran) |
 | `GET /api/imagen/<id>.webp\|.jpg` | público | imagen |
 | `GET /` | público | redirige a `PANEL_URL` (por defecto el panel en la tienda) |
 

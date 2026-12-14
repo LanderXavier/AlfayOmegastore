@@ -166,6 +166,7 @@ function Catalogo({ productos, onAgregar }) {
 }
 
 function Producto({ p, onAgregar }) {
+  const [foto, setFoto] = useState(0)
   if (!p) return (
     <section className="wrap ficha-vacia">
       <h1>Este producto ya no está</h1>
@@ -176,7 +177,18 @@ function Producto({ p, onAgregar }) {
     <section className="wrap ficha">
       <a className="volver" href="/"><Icon name="back" size={18} /> Volver a la tienda</a>
       <div className="ficha__grid">
-        <Foto p={p} grande />
+        <div className="galeria">
+          <Foto p={{ ...p, imagen: p.imagenes?.[foto] ?? p.imagen }} grande />
+          {p.imagenes?.length > 1 && (
+            <div className="galeria__minis">
+              {p.imagenes.map((u, k) => (
+                <button key={u} type="button" onClick={() => setFoto(k)} aria-pressed={k === foto} aria-label={`Ver foto ${k + 1} de ${p.imagenes.length}`}>
+                  <img src={u} alt="" width="96" height="72" loading="lazy" />
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
         <div className="ficha__info">
           <span className="card__cat">{catDe(p.categoria).nombre}</span>
           <h1>{p.nombre}</h1>
@@ -321,7 +333,7 @@ function Tienda({ ruta }) {
       </header>
 
       <main id="contenido">
-        {productoId && <Producto p={producto} onAgregar={agregar} />}
+        {productoId && <Producto key={productoId} p={producto} onAgregar={agregar} />}
         {/* La tienda queda montada (oculta) mientras ves una ficha: al volver conserva búsqueda y filtros. */}
         <div hidden={!!productoId}>
             <section className="hero">

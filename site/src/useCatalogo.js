@@ -17,7 +17,11 @@ export function useCatalogo() {
       .then((r) => (r.ok ? r.json() : Promise.reject(new Error(r.status))))
       .then((d) => {
         const l = (d.productos || []).filter(valido)
-          .map((p) => ({ ...p, imagen: p.imagen ? `${API}/api/imagen/${encodeURIComponent(p.imagen)}` : null }))
+          .map((p) => {
+            const imagenes = (Array.isArray(p.imagenes) ? p.imagenes : p.imagen ? [p.imagen] : [])
+              .filter((n) => typeof n === 'string').map((n) => `${API}/api/imagen/${encodeURIComponent(n)}`)
+            return { ...p, imagenes, imagen: imagenes[0] || null }
+          })
         setProductos(l)
         localStorage.setItem(CLAVE, JSON.stringify(l))
       })

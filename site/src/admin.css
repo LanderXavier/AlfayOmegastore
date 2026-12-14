@@ -199,3 +199,47 @@
   .adm-estado p { font-size: .9rem; margin-top: 6px; }
   .adm-main { padding-block: 24px 72px; }
 }
+
+/* Fotos del producto: la primera es la portada, en el mismo 4:3 de la tarjeta de la tienda. */
+.fotos { display: grid; gap: 10px; }
+.fotos__lista { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 10px; }
+.fotos__item { position: relative; display: grid; gap: 6px; align-content: start; }
+.fotos__item img { width: 100%; aspect-ratio: 4 / 3; object-fit: cover; border-radius: var(--radio-ctrl); background: var(--gris); }
+.fotos__item:first-child img { outline: 2px solid var(--naranja); outline-offset: 2px; }
+.fotos__portada { font-size: .86rem; font-weight: 800; padding-block: 6px; }
+.fotos__accion { justify-self: start; min-height: 32px; padding: 0; border: 0; background: none; font: 700 .86rem 'Manrope', sans-serif; color: var(--carbon); text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
+.fotos__quitar {
+  position: absolute; top: 6px; right: 6px; width: 32px; height: 32px; display: grid; place-items: center;
+  border: 0; border-radius: var(--radio-ctrl); background: rgba(13, 13, 15, .78); color: var(--blanco); cursor: pointer;
+}
+.fotos__quitar:hover { background: var(--carbon); }
+.fotos__quitar:focus-visible, .fotos__accion:focus-visible { outline: 3px solid var(--naranja); outline-offset: 2px; }
+
+/* Recortador: tapa el editor mientras acomodas una foto. Marco 4:3 con guías de tercios. */
+.recorte {
+  position: absolute; inset: 0; z-index: 5; display: flex; flex-direction: column; gap: 18px;
+  padding: 20px 24px calc(20px + env(safe-area-inset-bottom)); background: var(--blanco); overflow-y: auto;
+}
+.recorte__cabeza h3 { font-size: 1.4rem; font-weight: 800; letter-spacing: -0.02em; }
+.recorte__cabeza p { margin-top: 4px; color: var(--gris-texto); }
+.recorte__marco {
+  position: relative; width: 100%; aspect-ratio: 4 / 3; overflow: hidden; flex: none;
+  border-radius: var(--radio-ctrl); background: var(--carbon); touch-action: none; cursor: grab; user-select: none;
+}
+.recorte__marco:active { cursor: grabbing; }
+.recorte__marco:focus-visible { outline: 3px solid var(--naranja); outline-offset: 3px; }
+.recorte__marco img { position: absolute; max-width: none; pointer-events: none; }
+.recorte__guias {
+  position: absolute; inset: 0; pointer-events: none; box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .5);
+  background:
+    linear-gradient(90deg, transparent calc(33.333% - .5px), rgba(255, 255, 255, .55) calc(33.333% - .5px) calc(33.333% + .5px), transparent calc(33.333% + .5px) calc(66.666% - .5px), rgba(255, 255, 255, .55) calc(66.666% - .5px) calc(66.666% + .5px), transparent calc(66.666% + .5px)),
+    linear-gradient(180deg, transparent calc(33.333% - .5px), rgba(255, 255, 255, .55) calc(33.333% - .5px) calc(33.333% + .5px), transparent calc(33.333% + .5px) calc(66.666% - .5px), rgba(255, 255, 255, .55) calc(66.666% - .5px) calc(66.666% + .5px), transparent calc(66.666% + .5px));
+}
+.recorte__controles { display: flex; align-items: center; gap: 10px; }
+.recorte__controles input[type="range"] { flex: 1; min-width: 0; accent-color: var(--naranja); height: 44px; cursor: pointer; }
+.recorte__controles .btn--sm { margin-left: 6px; }
+.recorte__pie { display: flex; gap: 12px; justify-content: flex-end; margin-top: auto; }
+@media (max-width: 680px) {
+  .recorte { padding-inline: 18px; }
+  .recorte__pie .btn { flex: 1; }
+}

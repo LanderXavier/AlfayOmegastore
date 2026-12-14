@@ -307,3 +307,13 @@ button.btn { border: 0; cursor: pointer; }
   *, *::before, *::after { animation: none !important; transition: none !important; }
   html { scroll-behavior: auto; }
 }
+
+/* Ficha con varias fotos: la grande en 4:3 (el mismo encuadre que el dueño eligió en el panel) y miniaturas debajo. */
+.galeria { display: grid; gap: 10px; align-content: start; min-width: 0; }
+.foto--grande:has(img) { aspect-ratio: 4 / 3; }
+.galeria__minis { display: flex; gap: 8px; overflow-x: auto; scrollbar-width: none; }
+.galeria__minis button { flex: none; width: 84px; padding: 0; border: 2px solid transparent; border-radius: var(--radio-ctrl); background: none; cursor: pointer; overflow: hidden; }
+.galeria__minis img { display: block; width: 100%; aspect-ratio: 4 / 3; object-fit: cover; }
+.galeria__minis button[aria-pressed="true"] { border-color: var(--carbon); }
+.galeria__minis button:hover:not([aria-pressed="true"]) { border-color: #B8B8B4; }
+.galeria__minis button:focus-visible { outline: 3px solid var(--naranja); outline-offset: 2px; }

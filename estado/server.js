@@ -34,6 +34,17 @@ function guardarImagen(buf, id) {
   return nombre;
 }
 
+// Productos viejos tienen solo "imagen"; los nuevos, "imagenes" (hasta 5, la primera es la portada).
+const fotosDe = (p) => p.imagenes || (p.imagen ? [p.imagen] : []);
+const borrarFotos = (nombres) => nombres.forEach((n) => { try { fs.unlinkSync(path.join(IMG_DIR, n)); } catch {} });
+function validarFotos(lista) {
+  if (lista === undefined) return undefined;
+  const ok = Array.isArray(lista) && lista.length <= 5 &&
+    lista.every((n) => typeof n === 'string' && /^[\w-]+\.(webp|jpg)$/.test(n) && fs.existsSync(path.join(IMG_DIR, n)));
+  if (!ok) throw Object.assign(new Error('Fotos inválidas: hasta 5, subidas desde el panel.'), { status: 400 });
+  return [...new Set(lista)];
+}
+
 const leerJSON = (file, fallback) => {
   try { return JSON.parse(fs.readFileSync(file, 'utf8')); }
   catch { return fallback; }
@@ -316,39 +327,33 @@ const server = http.createServer(async (req, res) => {
   }
 
   // --- PRODUCTOS (CRUD) ---
-  if (url === '/api/productos' && method === 'POST') {
-    const contentType = req.headers['content-type'] || '';
-    if (contentType.includes('multipart/form-data')) {
-      return handleUpload(req, res, cors, async (fields, file) => {
-        await handleProductoCreate(fields, file, res, cors);
-      });
-    } else {
-      // JSON body
-      let body = '';
-      req.on('data', c => { body += c; if (body.length > 1e5) req.destroy(); });
-      req.on('end', async () => {
-        try {
-          const fields = JSON.parse(body);
-          await handleProductoCreate(fields, null, res, cors);
-        } catch (e) {
-          json(req, res, 400, { error: 'JSON inválido' }, cors);
-        }
-      });
+  // Cada foto se sube sola (ya recortada y comprimida en el panel) y el producto guarda la lista de nombres.
+  // shortcut: una foto subida cuyo producto nunca se guarda queda huérfana en disco; limpiar si algún día pesa.
+  if (url === '/api/imagenes' && method === 'POST') {
+    const chunks = [];
+    let total = 0;
+    for await (const c of req) {
+      total += c.length;
+      if (total > MAX_IMG) return json(req, res, 413, { error: 'La foto pesa más de 2 MB.' }, cors);
+      chunks.push(c);
     }
-    return;
+    try { return json(req, res, 200, { imagen: guardarImagen(Buffer.concat(chunks), 'foto') }, cors); }
+    catch (e) { return json(req, res, e.status || 500, { error: e.status ? e.message : 'Error interno' }, cors); }
   }
 
-async function handleProductoCreate(fields, file, res, cors) {
+  if (url === '/api/productos' && method === 'POST') {
+    try { return await handleProductoCreate(await leerCuerpo(req, 1e5), res, cors); }
+    catch (e) { return json(req, res, e.status || 500, { error: e.status ? e.message : 'Error interno' }, cors); }
+  }
+
+async function handleProductoCreate(fields, res, cors) {
     const productos = leerJSON(FILE_PRODUCTOS, PRODUCTOS_DEFAULT);
     const id = fields.id || 'prod-' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
-    if (!/^[\w-]{1,60}$/.test(id)) return json(req, res, 400, { error: 'ID inválido: solo letras, números, - y _' }, cors); // el id se usa como nombre de archivo
+    if (!/^[\w-]{1,60}$/.test(id)) return json(req, res, 400, { error: 'ID inválido: solo letras, números, - y _' }, cors);
     if (fields.id && productos.find(p => p.id === id)) {
       return json(req, res, 409, { error: 'El ID ya existe' }, cors);
     }
-    let imagen = null;
-    if (file) {
-      imagen = guardarImagen(file, id);
-    }
+    const imagenes = validarFotos(fields.imagenes) || [];
     const nuevo = {
       id,
       categoria: fields.categoria,
@@ -357,46 +362,25 @@ async function handleProductoCreate(fields, file, res, cors) {
       disponible: fields.disponible === 'true' || fields.disponible === true,
       descripcion: fields.descripcion || '',
       detalles: typeof fields.detalles === 'string' ? JSON.parse(fields.detalles) : (fields.detalles || []),
-      imagen
+      imagenes,
+      imagen: imagenes[0] || null // tiendas con la versión vieja en caché leen solo esta
     };
-    const idx = productos.findIndex(p => p.id === id);
-    if (idx >= 0) productos[idx] = nuevo; else productos.push(nuevo);
+    productos.push(nuevo);
     guardarJSON(FILE_PRODUCTOS, productos);
     return json(req, res, 200, nuevo, cors);
   }
 
   if (url.startsWith('/api/productos/') && method === 'POST') {
-    const id = url.split('/')[3];
-    const contentType = req.headers['content-type'] || '';
-    if (contentType.includes('multipart/form-data')) {
-      return handleUpload(req, res, cors, async (fields, file) => {
-        await handleProductoUpdate(id, fields, file, res, cors);
-      });
-    } else {
-      let body = '';
-      req.on('data', c => { body += c; if (body.length > 1e5) req.destroy(); });
-      req.on('end', async () => {
-        try {
-          const fields = JSON.parse(body);
-          await handleProductoUpdate(id, fields, null, res, cors);
-        } catch (e) {
-          json(req, res, 400, { error: 'JSON inválido' }, cors);
-        }
-      });
-    }
-    return;
+    try { return await handleProductoUpdate(url.split('/')[3], await leerCuerpo(req, 1e5), res, cors); }
+    catch (e) { return json(req, res, e.status || 500, { error: e.status ? e.message : 'Error interno' }, cors); }
   }
 
-async function handleProductoUpdate(id, fields, file, res, cors) {
+async function handleProductoUpdate(id, fields, res, cors) {
     const productos = leerJSON(FILE_PRODUCTOS, PRODUCTOS_DEFAULT);
     const idx = productos.findIndex(p => p.id === id);
     if (idx === -1) return json(req, res, 404, { error: 'No encontrado' }, cors);
-    let imagen = productos[idx].imagen;
-    if (file) {
-      const nueva = guardarImagen(file, id); // valida antes de tocar la foto anterior
-      if (imagen) { try { fs.unlinkSync(path.join(IMG_DIR, imagen)); } catch {} }
-      imagen = nueva;
-    }
+    const antes = fotosDe(productos[idx]);
+    const imagenes = validarFotos(fields.imagenes) ?? antes;
     const actualizado = {
       ...productos[idx],
       categoria: fields.categoria ?? productos[idx].categoria,
@@ -405,10 +389,12 @@ async function handleProductoUpdate(id, fields, file, res, cors) {
       disponible: fields.disponible !== undefined ? (fields.disponible === 'true' || fields.disponible === true) : productos[idx].disponible,
       descripcion: fields.descripcion ?? productos[idx].descripcion,
       detalles: fields.detalles ? (typeof fields.detalles === 'string' ? JSON.parse(fields.detalles) : fields.detalles) : productos[idx].detalles,
-      imagen
+      imagenes,
+      imagen: imagenes[0] || null
     };
     productos[idx] = actualizado;
     guardarJSON(FILE_PRODUCTOS, productos);
+    borrarFotos(antes.filter(n => !imagenes.includes(n))); // después de guardar: si algo falla antes, no se pierde ninguna foto
     return json(req, res, 200, actualizado, cors);
   }
 
@@ -417,10 +403,9 @@ async function handleProductoUpdate(id, fields, file, res, cors) {
     const productos = leerJSON(FILE_PRODUCTOS, PRODUCTOS_DEFAULT);
     const idx = productos.findIndex(p => p.id === id);
     if (idx === -1) return json(req, res, 404, { error: 'No encontrado' }, cors);
-    const p = productos[idx];
-    if (p.imagen) { try { fs.unlinkSync(path.join(IMG_DIR, p.imagen)); } catch {} }
-    productos.splice(idx, 1);
+    const [p] = productos.splice(idx, 1);
     guardarJSON(FILE_PRODUCTOS, productos);
+    borrarFotos(fotosDe(p));
     return json(req, res, 200, { ok: true }, cors);
   }
 
@@ -443,65 +428,6 @@ async function handleProductoUpdate(id, fields, file, res, cors) {
   // 404
   json(req, res, 404, { error: 'No existe' }, cors);
 });
-
-// --- Manejo multipart (subida de imagen) ---
-// Se parsea sobre Buffers, no strings, para no corromper los bytes binarios de la imagen.
-async function handleUpload(req, res, cors, handler) {
-  const boundary = req.headers['content-type']?.match(/boundary=(?:"([^"]+)"|([^;]+))/);
-  const sep = boundary ? '--' + (boundary[1] || boundary[2]).trim() : null;
-  if (!sep) return json(req, res, 400, { error: 'Falta boundary' }, cors);
-
-  const chunks = [];
-  let total = 0;
-  for await (const chunk of req) {
-    total += chunk.length;
-    if (total > 5 * 1024 * 1024) return json(req, res, 413, { error: 'Archivo demasiado grande' }, cors);
-    chunks.push(chunk);
-  }
-  const buffer = Buffer.concat(chunks);
-
-  const fields = {};
-  let fileBuffer = null;
-
-  // Separar por el delimitador usando Buffers
-  const sepBuf = Buffer.from('\r\n' + sep);
-  let start = buffer.indexOf(Buffer.from(sep));
-  while (start !== -1) {
-    // avanzar tras el separador
-    let partStart = start + sep.length;
-    // puede haber \r\n tras el separador
-    if (buffer.slice(partStart, partStart + 2).toString() === '\r\n') partStart += 2;
-    // el final de esta parte es el siguiente delimitador (con \r\n previo)
-    const next = buffer.indexOf(sepBuf, partStart);
-    if (next === -1) break;
-    const part = buffer.slice(partStart, next);
-
-    // separar cabeceras del cuerpo en el primer \r\n\r\n
-    const headerEnd = part.indexOf(Buffer.from('\r\n\r\n'));
-    if (headerEnd !== -1) {
-      const headersRaw = part.slice(0, headerEnd).toString('utf8');
-      const body = part.slice(headerEnd + 4);
-      const disp = headersRaw.split('\r\n').find(h => h.toLowerCase().startsWith('content-disposition:'));
-      if (disp) {
-        const nameMatch = disp.match(/name="([^"]+)"/);
-        const filenameMatch = disp.match(/filename="([^"]+)"/);
-        if (filenameMatch) {
-          fileBuffer = body; // bytes crudos intactos
-        } else if (nameMatch) {
-          fields[nameMatch[1]] = body.toString('utf8');
-        }
-      }
-    }
-    start = next;
-  }
-
-  try {
-    await handler(fields, fileBuffer);
-  } catch (e) {
-    if (!e.status) console.error(e);
-    if (!res.writableEnded) json(req, res, e.status || 500, { error: e.status ? e.message : 'Error interno' }, cors);
-  }
-}
 
 const PORT = process.env.PORT || 8080;
 server.listen(PORT, () => console.log(`Backend Alfa y Omega en :${PORT}`));

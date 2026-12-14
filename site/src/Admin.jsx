@@ -20,15 +20,16 @@ const catDe = (id) => CATEGORIAS.find((c) => c.id === id) || CATEGORIAS[0]
 const imagenUrl = (p) => p.imagen && `${API}/api/imagen/${encodeURIComponent(p.imagen)}`
 const cuando = (iso) => new Date(iso).toLocaleString('es-EC', { weekday: 'long', day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' })
 
-// El servidor (AMD E1 sin SSE4.2) no puede convertir imágenes: se hace aquí. Lado mayor 1600 px, calidad 0,82.
-// Safari no codifica WebP desde canvas y devuelve PNG: ahí se usa JPEG, que el servidor también acepta.
-async function comprimir(file) {
-  const bmp = await createImageBitmap(file)
-  const k = Math.min(1, 1600 / Math.max(bmp.width, bmp.height))
+// El servidor (AMD E1 sin SSE4.2) no puede convertir imágenes: se recorta y comprime aquí, en 4:3 como la tarjeta
+// de la tienda. Lado mayor 1600 px, calidad 0,82. Safari no codifica WebP desde canvas: ahí se usa JPEG.
+// cx, cy: centro del encuadre (0 a 1 de la foto); z: zoom (1 = la foto cubre el marco justo).
+const encuadre = (iw, ih, z) => { const w = Math.min(iw, ih * 4 / 3) / z; return { w, h: w * 3 / 4 } }
+async function recortar(bmp, { cx, cy, z }) {
+  const { w, h } = encuadre(bmp.width, bmp.height, z)
   const c = document.createElement('canvas')
-  c.width = Math.round(bmp.width * k)
-  c.height = Math.round(bmp.height * k)
-  c.getContext('2d').drawImage(bmp, 0, 0, c.width, c.height)
+  c.width = Math.round(Math.min(1600, w))
+  c.height = Math.round(c.width * 3 / 4)
+  c.getContext('2d').drawImage(bmp, cx * bmp.width - w / 2, cy * bmp.height - h / 2, w, h, 0, 0, c.width, c.height)
   const enc = (tipo) => new Promise((r) => c.toBlob(r, tipo, 0.82))
   let b = await enc('image/webp')
   if (!b || b.type !== 'image/webp') b = await enc('image/jpeg')
@@ -360,8 +361,10 @@ function Editor({ producto, conSesion, onCerrar, onGuardado, onBorrado }) {
     descripcion: producto.descripcion || '',
     detalles: (producto.detalles || []).join('\n'),
   }))
-  const [foto, setFoto] = useState(null)
-  const [vista, setVista] = useState(imagenUrl(producto) || null)
+  // Fotos en orden (la primera es la portada): { nombre } ya en el servidor o { blob } recién recortada. Ambas con url.
+  const [fotos, setFotos] = useState(() => (producto.imagenes || (producto.imagen ? [producto.imagen] : []))
+    .map((nombre) => ({ nombre, url: `${API}/api/imagen/${encodeURIComponent(nombre)}` })))
+  const [cola, setCola] = useState([]) // archivos elegidos que esperan su recorte, de uno en uno
   const [encima, setEncima] = useState(false)
   const [errores, setErrores] = useState({})
   const [ocupado, setOcupado] = useState('') // '' | 'guardando' | 'borrando'
@@ -372,16 +375,17 @@ function Editor({ producto, conSesion, onCerrar, onGuardado, onBorrado }) {
   }
 
   useEffect(() => { ref.current.showModal() }, [])
-  useEffect(() => () => { if (vista?.startsWith('blob:')) URL.revokeObjectURL(vista) }, [vista])
 
-  const elegir = (file) => {
-    if (!file) return
-    if (!file.type.startsWith('image/')) return setErrores((x) => ({ ...x, foto: 'Ese archivo no es una imagen.' }))
-    if (file.size > 15 * 1024 * 1024) return setErrores((x) => ({ ...x, foto: 'La foto pesa más de 15 MB. Prueba con otra.' }))
-    setErrores((x) => ({ ...x, foto: undefined }))
-    setFoto(file)
-    setVista(URL.createObjectURL(file))
+  const libres = 5 - fotos.length - cola.length
+  const elegir = (lista) => {
+    const imgs = [...lista].filter((f) => f.type.startsWith('image/') && f.size <= 25 * 1024 * 1024)
+    const err = imgs.length < lista.length ? 'Algún archivo no es una foto o pesa más de 25 MB: lo saltamos.'
+      : imgs.length > libres ? `Caben 5 fotos por producto: tomamos las primeras ${libres}.` : undefined
+    setErrores((x) => ({ ...x, foto: err }))
+    setCola((c) => [...c, ...imgs.slice(0, Math.max(0, libres))])
   }
+  const quitar = (k) => setFotos((l) => { if (l[k].blob) URL.revokeObjectURL(l[k].url); return l.filter((_, i) => i !== k) })
+  const portada = (k) => setFotos((l) => [l[k], ...l.filter((_, i) => i !== k)])
 
   const guardar = async (e) => {
     e.preventDefault()
@@ -393,15 +397,14 @@ function Editor({ producto, conSesion, onCerrar, onGuardado, onBorrado }) {
     if (Object.keys(errs).length) return
     setOcupado('guardando')
     try {
-      const fd = new FormData()
-      fd.set('nombre', f.nombre.trim())
-      fd.set('categoria', f.categoria)
-      fd.set('precio', String(precioN))
-      fd.set('disponible', String(f.disponible))
-      fd.set('descripcion', f.descripcion.trim())
-      fd.set('detalles', JSON.stringify(f.detalles.split('\n').map((s) => s.trim()).filter(Boolean)))
-      if (foto) fd.set('imagen', await comprimir(foto), 'foto')
-      const p = await conSesion(() => api(nuevo ? '/api/productos' : `/api/productos/${encodeURIComponent(producto.id)}`, { method: 'POST', body: fd }))
+      const imagenes = []
+      for (const x of fotos) { // de una en una: la conexión de casa del servidor es lenta
+        imagenes.push(x.nombre || (await conSesion(() => api('/api/imagenes', { method: 'POST', body: x.blob }))).imagen)
+      }
+      const p = await conSesion(() => enviarJSON(nuevo ? '/api/productos' : `/api/productos/${encodeURIComponent(producto.id)}`, {
+        nombre: f.nombre.trim(), categoria: f.categoria, precio: precioN, disponible: f.disponible, descripcion: f.descripcion.trim(),
+        detalles: f.detalles.split('\n').map((s) => s.trim()).filter(Boolean), imagenes,
+      }))
       onGuardado(p, nuevo)
     } catch (err) {
       if (err.status !== 401) setErrores({ general: mensaje(err) })
@@ -433,19 +436,34 @@ function Editor({ producto, conSesion, onCerrar, onGuardado, onBorrado }) {
         </div>
 
         <div className="editor__cuerpo">
-          <label className={`foto-campo${encima ? ' foto-campo--encima' : ''}`}
-            onDragOver={(e) => { e.preventDefault(); setEncima(true) }}
-            onDragLeave={() => setEncima(false)}
-            onDrop={(e) => { e.preventDefault(); setEncima(false); elegir(e.dataTransfer.files[0]) }}>
-            <span className="foto-campo__vista">
-              {vista ? <img src={vista} alt="" width="120" height="90" /> : <Icon name="image" size={30} />}
-            </span>
-            <span>
-              <b>{vista ? 'Cambiar foto' : 'Agregar foto'}</b>
-              <span className="campo__ayuda">Toca para elegir o arrastra aquí. La achicamos antes de subirla.</span>
-            </span>
-            <input type="file" accept="image/*" className="sr" onChange={(e) => elegir(e.target.files[0])} />
-          </label>
+          <div className="fotos">
+            <span className="campo__t">Fotos <span>({fotos.length} de 5 · la primera es la portada)</span></span>
+            {fotos.length > 0 && (
+              <ul className="fotos__lista">
+                {fotos.map((x, k) => (
+                  <li key={x.url} className="fotos__item">
+                    <img src={x.url} alt={`Foto ${k + 1}`} width="160" height="120" />
+                    {k === 0 ? <span className="fotos__portada">Portada</span>
+                      : <button type="button" className="fotos__accion" onClick={() => portada(k)}>Hacer portada</button>}
+                    <button type="button" className="fotos__quitar" onClick={() => quitar(k)} aria-label={`Quitar foto ${k + 1}`}><Icon name="x" size={16} /></button>
+                  </li>
+                ))}
+              </ul>
+            )}
+            {libres > 0 && (
+              <label className={`foto-campo${encima ? ' foto-campo--encima' : ''}`}
+                onDragOver={(e) => { e.preventDefault(); setEncima(true) }}
+                onDragLeave={() => setEncima(false)}
+                onDrop={(e) => { e.preventDefault(); setEncima(false); elegir(e.dataTransfer.files) }}>
+                <span className="foto-campo__vista"><Icon name="image" size={30} /></span>
+                <span>
+                  <b>{fotos.length ? 'Agregar más fotos' : 'Agregar fotos'}</b>
+                  <span className="campo__ayuda">Hasta {libres} más. Toca para elegir o arrastra aquí; después las acomodas en el marco.</span>
+                </span>
+                <input type="file" accept="image/*" multiple className="sr" onChange={(e) => { elegir(e.target.files); e.target.value = '' }} />
+              </label>
+            )}
+          </div>
           {errores.foto && <p className="campo__error" role="alert">{errores.foto}</p>}
 
           <label className="campo">
@@ -493,6 +511,12 @@ function Editor({ producto, conSesion, onCerrar, onGuardado, onBorrado }) {
 
           {errores.general && <p className="aviso" role="alert">{errores.general}</p>}
         </div>
+
+        {cola[0] && (
+          <Recortador key={cola.length + cola[0].name} archivo={cola[0]} quedan={cola.length - 1}
+            onListo={(foto) => { setFotos((l) => [...l, foto]); setCola((c) => c.slice(1)) }}
+            onCancelar={() => setCola((c) => c.slice(1))} />
+        )}
 
         <div className="editor__pie">
           {!nuevo && (confirmar ? (
@@ -681,6 +705,105 @@ function Admins({ yo, conSesion, avisar }) {
           </div>
         </form>
       )}
+    </div>
+  )
+}
+
+// Recortador estilo foto de perfil: el marco es la tarjeta de la tienda (4:3). Se arrastra la foto, se acerca con el
+// control o pellizcando, y la cuadrícula de tercios ayuda a centrar. Teclado: flechas mueven, + y - acercan.
+function Recortador({ archivo, quedan, onListo, onCancelar }) {
+  const [img, setImg] = useState(null) // { bmp, url }
+  const [error, setError] = useState('')
+  const [pos, setPos] = useState({ cx: 0.5, cy: 0.5, z: 1 })
+  const [ocupado, setOcupado] = useState(false)
+  const marco = useRef(null)
+  const dedos = useRef(new Map())
+  const pellizco = useRef(null)
+
+  useEffect(() => {
+    let url
+    createImageBitmap(archivo)
+      .then((bmp) => { url = URL.createObjectURL(archivo); setImg({ bmp, url }) })
+      .catch(() => setError('No pudimos abrir esa foto. Prueba con otra (JPG, PNG o WebP).'))
+    return () => url && URL.revokeObjectURL(url)
+  }, [archivo])
+
+  // Mantiene la foto cubriendo el marco: nunca queda un borde vacío.
+  const ajustar = useCallback((p) => {
+    const z = Math.min(4, Math.max(1, p.z))
+    if (!img) return { ...p, z }
+    const { w, h } = encuadre(img.bmp.width, img.bmp.height, z)
+    const mx = w / img.bmp.width / 2, my = h / img.bmp.height / 2
+    return { z, cx: Math.min(1 - mx, Math.max(mx, p.cx)), cy: Math.min(1 - my, Math.max(my, p.cy)) }
+  }, [img])
+  const mover = (dx, dy) => setPos((p) => { // dx, dy en píxeles de pantalla
+    const ancho = marco.current.clientWidth * tam(p.z).w / 100
+    return ajustar({ ...p, cx: p.cx - dx / ancho, cy: p.cy - dy / (ancho * img.bmp.height / img.bmp.width) })
+  })
+  // Tamaño de la foto en % del marco, para dibujarla sin medir nada.
+  const tam = (z) => {
+    const { w } = encuadre(img.bmp.width, img.bmp.height, z)
+    return { w: (img.bmp.width / w) * 100, h: (img.bmp.height / (w * 3 / 4)) * 100 }
+  }
+
+  const abajo = (e) => { e.currentTarget.setPointerCapture(e.pointerId); dedos.current.set(e.pointerId, e) }
+  const arrastre = (e) => {
+    const antes = dedos.current.get(e.pointerId)
+    if (!antes) return
+    dedos.current.set(e.pointerId, e)
+    if (dedos.current.size === 2) {
+      const [a, b] = [...dedos.current.values()]
+      const d = Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY)
+      if (pellizco.current) setPos((p) => ajustar({ ...p, z: p.z * d / pellizco.current }))
+      pellizco.current = d
+    } else mover(e.clientX - antes.clientX, e.clientY - antes.clientY)
+  }
+  const arriba = (e) => { dedos.current.delete(e.pointerId); pellizco.current = null }
+  const tecla = (e) => {
+    const paso = { ArrowLeft: [8, 0], ArrowRight: [-8, 0], ArrowUp: [0, 8], ArrowDown: [0, -8] }[e.key]
+    if (paso) { e.preventDefault(); mover(...paso) }
+    if (e.key === '+' || e.key === '=') setPos((p) => ajustar({ ...p, z: p.z + 0.1 }))
+    if (e.key === '-') setPos((p) => ajustar({ ...p, z: p.z - 0.1 }))
+  }
+  const listo = async () => {
+    setOcupado(true)
+    try {
+      const blob = await recortar(img.bmp, pos)
+      onListo({ blob, url: URL.createObjectURL(blob) })
+    } catch (err) { setError(err.message); setOcupado(false) }
+  }
+
+  const t = img && tam(pos.z)
+  return (
+    <div className="recorte" role="group" aria-labelledby="t-recorte">
+      <div className="recorte__cabeza">
+        <h3 id="t-recorte">Acomoda la foto</h3>
+        <p>Así se verá en la tienda. Arrástrala para moverla{quedan > 0 ? ` · ${quedan === 1 ? 'falta 1' : `faltan ${quedan}`} más` : ''}.</p>
+      </div>
+      {error ? <p className="aviso" role="alert">{error}</p> : (
+        <div ref={marco} className="recorte__marco" tabIndex={0} onKeyDown={tecla} aria-label="Encuadre de la foto: usa las flechas para moverla"
+          onPointerDown={abajo} onPointerMove={arrastre} onPointerUp={arriba} onPointerCancel={arriba}
+          onWheel={(e) => setPos((p) => ajustar({ ...p, z: p.z * (e.deltaY < 0 ? 1.08 : 1 / 1.08) }))}>
+          {img && <img src={img.url} alt="" draggable={false}
+            style={{ width: `${t.w}%`, height: `${t.h}%`, left: `${50 - pos.cx * t.w}%`, top: `${50 - pos.cy * t.h}%` }} />}
+          <span className="recorte__guias" aria-hidden="true" />
+        </div>
+      )}
+      <div className="recorte__controles">
+        <button type="button" className="btn btn--icon btn--suave" onClick={() => setPos((p) => ajustar({ ...p, z: p.z - 0.25 }))} aria-label="Alejar" disabled={!img}>
+          <Icon name="minus" size={18} />
+        </button>
+        <input type="range" min="1" max="4" step="0.01" value={pos.z} aria-label="Zoom" disabled={!img}
+          onChange={(e) => setPos((p) => ajustar({ ...p, z: Number(e.target.value) }))} />
+        <button type="button" className="btn btn--icon btn--suave" onClick={() => setPos((p) => ajustar({ ...p, z: p.z + 0.25 }))} aria-label="Acercar" disabled={!img}>
+          <Icon name="plus" size={18} />
+        </button>
+        <button type="button" className="btn btn--sm btn--line" onClick={() => setPos((p) => ajustar({ ...p, cx: 0.5, cy: 0.5 }))} disabled={!img}>Centrar</button>
+      </div>
+      <div className="recorte__pie">
+        <button type="button" className="btn btn--line" onClick={onCancelar} disabled={ocupado}>{error ? 'Seguir' : 'No usar esta'}</button>
+        {!error && <button type="button" className="btn" onClick={listo} disabled={!img || ocupado}>{ocupado ? 'Preparando…' : 'Usar foto'}</button>}
+      </div>
     </div>
   )
 }
