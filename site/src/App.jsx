@@ -1,6 +1,7 @@
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react'
 import { flushSync } from 'react-dom'
-import { CONTACTO, waLink } from './config'
+import { waLink } from './config'
+import { useTienda } from './useTienda'
 import { useEstado, TEXTO_ESTADO } from './useEstado'
 import { useCarrito } from './useCarrito'
 import { CATEGORIAS, precio } from './productos'
@@ -249,12 +250,13 @@ function Carrito({ abierto, cerrar, carrito, estado }) {
 
 export default function App() {
   const ruta = useRuta()
-  if (ruta === 'admin') return <Suspense fallback={<div className="login" aria-busy="true" />}><Admin /></Suspense>
+  if (ruta === 'admin' || ruta.startsWith('admin/')) return <Suspense fallback={<div className="login" aria-busy="true" />}><Admin seccion={ruta.slice(6) || 'productos'} /></Suspense>
   return <Tienda ruta={ruta} />
 }
 
 function Tienda({ ruta }) {
   const estado = useEstado()
+  const tienda = useTienda()
   const productos = useCatalogo()
   const carrito = useCarrito(productos)
   const [abierto, setAbierto] = useState(false)
@@ -293,8 +295,8 @@ function Tienda({ ruta }) {
         <div hidden={!!productoId}>
             <section className="hero">
               <div className="wrap">
-                <h1>Tecnología para tu casa y tu&nbsp;trabajo.</h1>
-                <p className="hero__lead">Pide en línea, te confirmamos por WhatsApp y te lo enviamos a cualquier ciudad del Ecuador. Antes de venderte algo, te decimos si de verdad lo necesitas.</p>
+                <h1>{tienda.titular}</h1>
+                <p className="hero__lead">{tienda.bajada}</p>
               </div>
             </section>
 
@@ -302,8 +304,8 @@ function Tienda({ ruta }) {
 
             <section className="promesa">
               <div className="wrap">
-                <blockquote><p>Si hay una opción más barata que te sirve igual, te la decimos.</p></blockquote>
-                <p className="promesa__nota">Preferimos que vuelvas a que te lleves algo que no usas.</p>
+                <blockquote><p>{tienda.promesa}</p></blockquote>
+                <p className="promesa__nota">{tienda.promesaNota}</p>
               </div>
             </section>
         </div>
@@ -313,16 +315,16 @@ function Tienda({ ruta }) {
       <footer id="contacto" className="cierre">
         <div className="wrap">
           <div className="cierre__grid">
-            <h2>Cuéntanos qué estás buscando.</h2>
+            <h2>{tienda.cierreTitulo}</h2>
             <div className="cierre__accion">
-              <p className="cierre__lead">Te decimos precio, disponibilidad y cuánto tarda en llegar a tu ciudad.</p>
+              <p className="cierre__lead">{tienda.cierreTexto}</p>
               <a className="btn btn--xl" href={waLink('¡Hola! Estoy buscando ')} target="_blank" rel="noopener">
                 <Icon name="chat" /> Escribir por WhatsApp
               </a>
               <p className="cierre__otros">
-                <span>WhatsApp <a href={waLink()} target="_blank" rel="noopener">{CONTACTO.whatsapp}</a></span>
-                <span>Correo <a href={`mailto:${CONTACTO.correo}`}>{CONTACTO.correo}</a></span>
-                <span>Instagram <a href={`https://instagram.com/${CONTACTO.instagram}`} target="_blank" rel="noopener">@{CONTACTO.instagram}</a></span>
+                <span>WhatsApp <a href={waLink()} target="_blank" rel="noopener">{tienda.whatsapp}</a></span>
+                <span>Correo <a href={`mailto:${tienda.correo}`}>{tienda.correo}</a></span>
+                <span>Instagram <a href={`https://instagram.com/${tienda.instagram}`} target="_blank" rel="noopener">@{tienda.instagram}</a></span>
               </p>
             </div>
           </div>

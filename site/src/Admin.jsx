@@ -36,13 +36,16 @@ async function comprimir(file) {
   return b
 }
 
-export default function Admin() {
+export default function Admin({ seccion }) {
   // 'cargando' | 'fuera' | 'dentro' | 'sin-servidor'
   const [sesion, setSesion] = useState('cargando')
+  const [yo, setYo] = useState(null) // { usuario, dueno }
   const [aviso, setAviso] = useState('')
 
   const revisar = useCallback(() => {
-    api('/api/sesion').then(() => setSesion('dentro')).catch((e) => setSesion(e.status === 401 ? 'fuera' : 'sin-servidor'))
+    api('/api/sesion')
+      .then((d) => { setYo(d); setSesion('dentro') })
+      .catch((e) => setSesion(e.status === 401 ? 'fuera' : 'sin-servidor'))
   }, [])
 
   useEffect(() => {
@@ -73,8 +76,8 @@ export default function Admin() {
       <Volver />
     </main>
   )
-  if (sesion === 'fuera') return <Login aviso={aviso} onEntrar={() => { setAviso(''); setSesion('dentro') }} />
-  return <Panel onSalir={salir} onVencida={vencida} />
+  if (sesion === 'fuera') return <Login aviso={aviso} onEntrar={() => { setAviso(''); revisar() }} />
+  return <Panel seccion={seccion} yo={yo} onSalir={salir} onVencida={vencida} />
 }
 
 const Marca = () => (
@@ -84,10 +87,27 @@ const Marca = () => (
 )
 const Volver = () => <a className="login__volver" href="#/"><Icon name="back" size={18} /> Volver a la tienda</a>
 
+function CampoClave({ etiqueta, valor, onCambio, autoComplete, oscuro, invalido, ayuda }) {
+  const [ver, setVer] = useState(false)
+  return (
+    <label className={`campo${oscuro ? ' campo--oscuro' : ''}`}>
+      <span className="campo__t">{etiqueta}</span>
+      <span className="clave">
+        <input type={ver ? 'text' : 'password'} value={valor} onChange={(e) => onCambio(e.target.value)}
+          autoComplete={autoComplete} aria-invalid={invalido || undefined} />
+        <button type="button" className="clave__ver" onClick={() => setVer((v) => !v)}
+          aria-label={ver ? 'Ocultar clave' : 'Mostrar clave'} aria-pressed={ver}>
+          <Icon name={ver ? 'eyeOff' : 'eye'} size={20} />
+        </button>
+      </span>
+      {ayuda && <span className="campo__ayuda">{ayuda}</span>}
+    </label>
+  )
+}
+
 function Login({ aviso, onEntrar }) {
   const [usuario, setUsuario] = useState('')
   const [clave, setClave] = useState('')
-  const [ver, setVer] = useState(false)
   const [error, setError] = useState('')
   const [enviando, setEnviando] = useState(false)
 
@@ -117,17 +137,7 @@ function Login({ aviso, onEntrar }) {
           <input value={usuario} onChange={(e) => setUsuario(e.target.value)} autoComplete="username"
             autoCapitalize="none" spellCheck={false} aria-invalid={!!error} />
         </label>
-        <label className="campo campo--oscuro">
-          <span className="campo__t">Clave</span>
-          <span className="clave">
-            <input type={ver ? 'text' : 'password'} value={clave} onChange={(e) => setClave(e.target.value)}
-              autoComplete="current-password" aria-invalid={!!error} />
-            <button type="button" className="clave__ver" onClick={() => setVer((v) => !v)}
-              aria-label={ver ? 'Ocultar clave' : 'Mostrar clave'} aria-pressed={ver}>
-              <Icon name={ver ? 'eyeOff' : 'eye'} size={20} />
-            </button>
-          </span>
-        </label>
+        <CampoClave etiqueta="Clave" valor={clave} onCambio={setClave} autoComplete="current-password" oscuro invalido={!!error} />
         <p className="login__error" role="alert">{error}</p>
         <button className="btn btn--full" disabled={enviando}>{enviando ? 'Entrando…' : 'Entrar'}</button>
       </form>
@@ -136,7 +146,9 @@ function Login({ aviso, onEntrar }) {
   )
 }
 
-function Panel({ onSalir, onVencida }) {
+const SECCIONES = [['productos', 'Productos'], ['datos', <>Datos<span className="solo-ancho"> de la tienda</span></>], ['admins', 'Administradores']]
+
+function Panel({ seccion, yo, onSalir, onVencida }) {
   const [productos, setProductos] = useState(null) // null = cargando
   const [errorLista, setErrorLista] = useState('')
   const [estado, setEstado] = useState(null) // null = cargando, false = error
@@ -194,6 +206,7 @@ function Panel({ onSalir, onVencida }) {
           <a href="#/" className="top__logo" aria-label="Alfa y Omega, Tienda Tecnológica, ver la tienda">
             <img src="/logo-horizontal-negativo.svg" alt="" width="150" height="50" />
           </a>
+          <span className="top__yo">{yo?.usuario}</span>
           <a className="top__link" href="#/">Ver tienda</a>
           <button className="btn btn--ghost btn--sm" onClick={onSalir}><Icon name="out" size={18} /> Salir</button>
         </div>
@@ -201,7 +214,18 @@ function Panel({ onSalir, onVencida }) {
 
       <EstadoTienda estado={estado} onCambiar={cambiarEstado} />
 
+      <nav className="adm-tabs" aria-label="Secciones del panel">
+        <div className="wrap">
+          {SECCIONES.map(([id, nombre]) => (
+            <a key={id} href={id === 'productos' ? '#/admin' : `#/admin/${id}`} aria-current={seccion === id ? 'page' : undefined}>{nombre}</a>
+          ))}
+        </div>
+      </nav>
+
       <main className="wrap adm-main">
+        {seccion === 'datos' ? <DatosTienda conSesion={conSesion} avisar={avisar} />
+          : seccion === 'admins' ? <Admins yo={yo} conSesion={conSesion} avisar={avisar} />
+          : (
         <section aria-labelledby="t-productos">
           <div className="adm-cabeza">
             <h2 id="t-productos">Productos {productos && <span className="adm-n">{productos.length}</span>}</h2>
@@ -258,6 +282,7 @@ function Panel({ onSalir, onVencida }) {
             </ul>
           )}
         </section>
+          )}
       </main>
 
       {editando && (
@@ -480,5 +505,173 @@ function Editor({ producto, conSesion, onCerrar, onGuardado, onBorrado }) {
         </div>
       </form>
     </dialog>
+  )
+}
+
+const GRUPOS_TIENDA = [
+  ['Contacto', 'Aquí te escriben los clientes. El WhatsApp es donde llegan los pedidos.', [
+    ['whatsapp', 'WhatsApp', { inputMode: 'tel', placeholder: '0991234567', autoComplete: 'tel' }],
+    ['correo', 'Correo', { type: 'email', placeholder: 'ventas@alfayomegastore.com', autoComplete: 'email' }],
+    ['instagram', 'Instagram (sin @)', { placeholder: 'alfayomega', autoCapitalize: 'none' }],
+  ]],
+  ['Portada', 'Lo primero que se ve al entrar a la tienda.', [
+    ['titular', 'Titular', { maxLength: 80 }],
+    ['bajada', 'Texto bajo el titular', { filas: 3, maxLength: 300 }],
+  ]],
+  ['Franja naranja', 'La promesa de la tienda, a mitad de página.', [
+    ['promesa', 'Frase', { maxLength: 140 }],
+    ['promesaNota', 'Nota', { filas: 2, maxLength: 200 }],
+  ]],
+  ['Final de la página', 'Encima del botón grande de WhatsApp.', [
+    ['cierreTitulo', 'Título', { maxLength: 80 }],
+    ['cierreTexto', 'Texto', { filas: 2, maxLength: 200 }],
+  ]],
+]
+
+function DatosTienda({ conSesion, avisar }) {
+  const [d, setD] = useState(null)
+  const [errorCarga, setErrorCarga] = useState('')
+  const [error, setError] = useState('')
+  const [guardando, setGuardando] = useState(false)
+  useEffect(() => { api('/api/tienda').then(setD).catch((e) => setErrorCarga(mensaje(e))) }, [])
+
+  const guardar = async (e) => {
+    e.preventDefault()
+    setError('')
+    setGuardando(true)
+    try {
+      setD(await conSesion(() => enviarJSON('/api/tienda', d)))
+      avisar('Listo: la tienda ya muestra estos datos.')
+    } catch (err) { if (err.status !== 401) setError(mensaje(err)) }
+    setGuardando(false)
+  }
+
+  if (errorCarga) return <div className="vacio"><p><b>No pudimos traer los datos.</b> {errorCarga}</p></div>
+  if (!d) return <p className="adm-cargando" aria-busy="true">Cargando los datos de la tienda…</p>
+  return (
+    <form className="ajustes" onSubmit={guardar} noValidate>
+      <h2 className="sr">Datos de la tienda</h2>
+      {GRUPOS_TIENDA.map(([grupo, ayuda, campos]) => (
+        <fieldset key={grupo} className="ajustes__grupo">
+          <legend><b>{grupo}</b><span>{ayuda}</span></legend>
+          <div className="ajustes__campos">
+            {campos.map(([k, etiqueta, { filas, ...props }]) => (
+              <label key={k} className="campo">
+                <span className="campo__t">{etiqueta}</span>
+                {filas
+                  ? <textarea rows={filas} value={d[k]} onChange={(e) => setD({ ...d, [k]: e.target.value })} {...props} />
+                  : <input value={d[k]} onChange={(e) => setD({ ...d, [k]: e.target.value })} {...props} />}
+              </label>
+            ))}
+          </div>
+        </fieldset>
+      ))}
+      <div className="ajustes__pie">
+        {error && <p className="aviso" role="alert">{error}</p>}
+        <button className="btn" disabled={guardando}>{guardando ? 'Guardando…' : 'Guardar datos'}</button>
+      </div>
+    </form>
+  )
+}
+
+function Admins({ yo, conSesion, avisar }) {
+  const [lista, setLista] = useState(null)
+  const [errorCarga, setErrorCarga] = useState('')
+  const [borrando, setBorrando] = useState(null)
+  const [nuevo, setNuevo] = useState({ usuario: '', clave: '' })
+  const [errorNuevo, setErrorNuevo] = useState('')
+  const [claves, setClaves] = useState({ actual: '', nueva: '' })
+  const [errorClave, setErrorClave] = useState('')
+  const [ocupado, setOcupado] = useState('')
+
+  useEffect(() => { conSesion(() => api('/api/admins')).then(setLista).catch((e) => setErrorCarga(mensaje(e))) }, [conSesion])
+
+  const agregar = async (e) => {
+    e.preventDefault()
+    setErrorNuevo('')
+    if (!nuevo.usuario.trim() || nuevo.clave.length < 10) return setErrorNuevo('Escribe un usuario y una clave de al menos 10 caracteres.')
+    setOcupado('agregar')
+    try {
+      setLista(await conSesion(() => enviarJSON('/api/admins', { usuario: nuevo.usuario.trim(), clave: nuevo.clave })))
+      avisar(`Listo: ${nuevo.usuario.trim()} ya puede entrar.`)
+      setNuevo({ usuario: '', clave: '' })
+    } catch (err) { if (err.status !== 401) setErrorNuevo(mensaje(err)) }
+    setOcupado('')
+  }
+  const borrar = async (usuario) => {
+    setOcupado('borrar')
+    try {
+      setLista(await conSesion(() => api(`/api/admins/${encodeURIComponent(usuario)}`, { method: 'DELETE' })))
+      avisar(`${usuario} ya no puede entrar.`)
+    } catch (err) { if (err.status !== 401) avisar(mensaje(err), true) }
+    setBorrando(null)
+    setOcupado('')
+  }
+  const cambiarClave = async (e) => {
+    e.preventDefault()
+    setErrorClave('')
+    if (claves.nueva.length < 10) return setErrorClave('La clave nueva debe tener al menos 10 caracteres.')
+    setOcupado('clave')
+    try {
+      await conSesion(() => enviarJSON('/api/clave', claves))
+      avisar('Listo: tu clave cambió.')
+      setClaves({ actual: '', nueva: '' })
+    } catch (err) { if (err.status !== 401) setErrorClave(mensaje(err)) }
+    setOcupado('')
+  }
+
+  return (
+    <div className="ajustes">
+      <section className="ajustes__grupo" aria-labelledby="t-admins">
+        <div className="ajustes__leyenda"><h2 id="t-admins">Quién puede entrar</h2><span>Todos pueden hacer lo mismo en el panel. El dueño no se puede borrar.</span></div>
+        <div className="ajustes__campos">
+          {errorCarga ? <p className="aviso">{errorCarga}</p> : !lista ? <p className="adm-cargando" aria-busy="true">Cargando…</p> : (
+            <ul className="filas filas--admins">
+              {lista.map((a) => (
+                <li key={a.usuario} className="fila fila--admin">
+                  <div className="fila__info">
+                    <p className="fila__nombre">{a.usuario}{a.usuario === yo?.usuario && <span className="fila__tu"> (tú)</span>}</p>
+                    <p className="fila__meta">{a.dueno ? 'Dueño · su clave se cambia en el servidor' : `Agregado por ${a.creadoPor} el ${new Date(a.creado).toLocaleDateString('es-EC', { day: 'numeric', month: 'long', year: 'numeric' })}`}</p>
+                  </div>
+                  {!a.dueno && a.usuario !== yo?.usuario && (borrando === a.usuario ? (
+                    <div className="borrar" role="group" aria-label={`Confirmar quitar a ${a.usuario}`}>
+                      <button className="btn btn--sm btn--peligro" onClick={() => borrar(a.usuario)} disabled={!!ocupado}>{ocupado === 'borrar' ? 'Quitando…' : 'Sí, quitar'}</button>
+                      <button className="btn btn--sm btn--line" onClick={() => setBorrando(null)} disabled={!!ocupado}>No</button>
+                    </div>
+                  ) : (
+                    <button className="btn btn--sm btn--texto-peligro" onClick={() => setBorrando(a.usuario)}>Quitar</button>
+                  ))}
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      </section>
+
+      <form className="ajustes__grupo" onSubmit={agregar} noValidate aria-labelledby="t-nuevo-admin">
+        <div className="ajustes__leyenda"><h2 id="t-nuevo-admin">Agregar administrador</h2><span>Pásale la clave en persona. Después puede cambiarla desde aquí.</span></div>
+        <div className="ajustes__campos">
+          <label className="campo">
+            <span className="campo__t">Usuario</span>
+            <input value={nuevo.usuario} onChange={(e) => setNuevo({ ...nuevo, usuario: e.target.value })} autoComplete="off" autoCapitalize="none" spellCheck={false} placeholder="ana" />
+          </label>
+          <CampoClave etiqueta="Clave" valor={nuevo.clave} onCambio={(clave) => setNuevo({ ...nuevo, clave })} autoComplete="new-password" ayuda="Al menos 10 caracteres." />
+          {errorNuevo && <p className="aviso" role="alert">{errorNuevo}</p>}
+          <button className="btn" disabled={!!ocupado}>{ocupado === 'agregar' ? 'Agregando…' : 'Agregar administrador'}</button>
+        </div>
+      </form>
+
+      {yo && !yo.dueno && (
+        <form className="ajustes__grupo" onSubmit={cambiarClave} noValidate aria-labelledby="t-clave">
+          <div className="ajustes__leyenda"><h2 id="t-clave">Cambiar mi clave</h2><span>Tus otras sesiones se cierran al cambiarla.</span></div>
+          <div className="ajustes__campos">
+            <CampoClave etiqueta="Clave actual" valor={claves.actual} onCambio={(actual) => setClaves({ ...claves, actual })} autoComplete="current-password" />
+            <CampoClave etiqueta="Clave nueva" valor={claves.nueva} onCambio={(nueva) => setClaves({ ...claves, nueva })} autoComplete="new-password" ayuda="Al menos 10 caracteres." />
+            {errorClave && <p className="aviso" role="alert">{errorClave}</p>}
+            <button className="btn" disabled={!!ocupado}>{ocupado === 'clave' ? 'Guardando…' : 'Cambiar clave'}</button>
+          </div>
+        </form>
+      )}
+    </div>
   )
 }

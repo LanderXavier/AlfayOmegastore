@@ -15,7 +15,13 @@
 |---|---|---|
 | `POST /api/login` | público | `{usuario, clave}` → cookie `ayo_sesion` (30 días). Máx 10 fallos por IP cada 15 min (429). |
 | `POST /api/logout` | público | borra la cookie |
-| `GET /api/sesion` | sesión | 200 si la cookie vale, 401 si no |
+| `GET /api/sesion` | sesión | `{ok, usuario, dueno}`; 401 si la cookie no vale |
+| `GET /api/tienda` | público | contactos y textos de la tienda (`tienda.json` sobre los valores por defecto) |
+| `POST /api/tienda` | sesión | guarda todos los campos, validados (WhatsApp celular EC, correo, Instagram, largos) |
+| `GET /api/admins` | sesión | lista de administradores (el dueño primero) |
+| `POST /api/admins` | sesión | `{usuario, clave}` (clave ≥ 10) crea un admin |
+| `DELETE /api/admins/<usuario>` | sesión | quita un admin (nunca el dueño ni a uno mismo) |
+| `POST /api/clave` | sesión | `{actual, nueva}` cambia la clave propia (el dueño la cambia en el `.env`) |
 | `GET /api/estado` | público | `{abierta, actualizado}` |
 | `POST /api/estado` | sesión | `{"abierta": true/false}` |
 | `GET /api/productos` | público | `{productos, categorias}` |
@@ -44,13 +50,13 @@ El CPU del servidor (AMD E1-1500) no tiene SSE4.2, y los binarios de `sharp` mue
 | `docker-compose.yml` | `app` (`node:20-alpine`, usuario 1000, healthcheck) + `tunnel` (cloudflared). |
 | `test.sh` | Pruebas con curl: `sh test.sh` (usa una clave de prueba, no la real). |
 | `.env.example` | Variables del `.env` del servidor. |
-| `data/` | `productos.json`, `estado.json`, `productos/` (imágenes). Ignorado por git; en el servidor es un volumen. |
+| `data/` | `productos.json`, `estado.json`, `tienda.json`, `usuarios.json`, `productos/` (imágenes). Ignorado por git; en el servidor es un volumen. |
 
 ## Credenciales
 
-Usuario del panel `Lander`. La clave **solo** está en el `.env` del servidor y en `estado/CREDENCIALES.local.md` (ignorado por git). El repo es público: nunca pongas la clave en el código.
+Dueño del panel: `ADMIN_USER` del `.env` (`Lander`), no se puede borrar ni cambiar desde el panel, así nunca quedas fuera. Otros administradores viven en `data/usuarios.json` con la clave en scrypt (sin dependencias). La clave **solo** está en el `.env` del servidor y en `estado/CREDENCIALES.local.md` (ignorado por git). El repo es público: nunca pongas la clave en el código.
 
-Sesión: cookie `HttpOnly; Secure; SameSite=Strict` con "vence.firma" (HMAC con llave derivada de la clave; nada en disco). Cambiar `ADMIN_PASSWORD` cierra todas las sesiones. No hay Basic auth: todo intento pasa por el límite de `/api/login`. CORS con credenciales solo para los orígenes de la tienda (y `localhost:5173` para desarrollo).
+Sesión: cookie `HttpOnly; Secure; SameSite=Strict` con "usuario.vence.firma"; la firma incluye la huella de la clave del usuario, así cambiarla o borrar al admin cierra sus sesiones (HMAC con llave derivada de la clave; nada en disco). Cambiar `ADMIN_PASSWORD` cierra todas las sesiones. No hay Basic auth: todo intento pasa por el límite de `/api/login`. CORS con credenciales solo para los orígenes de la tienda (y `localhost:5173` para desarrollo).
 
 Las imágenes se guardan como `<id>-<marca>.webp|jpg`, un nombre nuevo en cada subida, porque se sirven con caché inmutable de un año.
 

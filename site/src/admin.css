@@ -147,3 +147,40 @@
   .foto-campo { grid-template-columns: 96px 1fr; }
   .foto-campo__vista { width: 96px; }
 }
+
+/* Pestañas del panel: subrayado naranja en la actual, sin cápsulas. */
+.adm-tabs { border-bottom: 1px solid var(--linea); background: var(--blanco); position: sticky; top: 76px; z-index: 40; }
+.adm-tabs .wrap { display: flex; gap: 4px; overflow-x: auto; scrollbar-width: none; }
+.adm-tabs a {
+  flex: none; display: flex; align-items: center; min-height: 52px; padding: 0 14px; margin-bottom: -1px;
+  color: var(--gris-texto); font-weight: 700; text-decoration: none; border-bottom: 3px solid transparent;
+}
+.adm-tabs a:hover { color: var(--carbon); }
+.adm-tabs a[aria-current="page"] { color: var(--carbon); border-bottom-color: var(--naranja); }
+.top__yo { color: var(--sobre-oscuro); font-weight: 600; font-size: .9rem; }
+.adm-cargando { color: var(--gris-texto); padding-block: 24px; }
+
+/* Ajustes: leyenda a la izquierda, campos a la derecha; en el celular, uno encima del otro. */
+.ajustes { display: grid; gap: 0; }
+.ajustes__grupo { display: grid; grid-template-columns: minmax(0, 280px) minmax(0, 560px); gap: 16px 48px; margin: 0; padding: 32px 0; border: 0; border-bottom: 1px solid var(--linea); min-width: 0; }
+.ajustes__grupo:first-of-type { padding-top: 8px; }
+.ajustes__grupo legend, .ajustes__leyenda { float: left; display: grid; gap: 6px; padding: 0; align-content: start; align-self: start; }
+.ajustes__grupo legend b, .ajustes__leyenda h2 { font-size: 1.15rem; font-weight: 800; letter-spacing: -0.02em; line-height: 1.25; }
+.ajustes__grupo legend span, .ajustes__leyenda span { color: var(--gris-texto); font-size: .94rem; }
+.ajustes__campos { display: grid; gap: 18px; align-content: start; }
+.ajustes__campos > .btn { justify-self: start; }
+.ajustes__pie { display: grid; gap: 14px; justify-items: start; padding-top: 28px; }
+.ajustes .campo input { width: 100%; }
+.filas--admins { margin-top: 0; }
+.fila--admin { grid-template-columns: 1fr auto; min-height: 64px; }
+.fila__tu { color: var(--gris-texto); font-weight: 600; }
+
+@media (max-width: 680px) {
+  .top__yo { display: none; }
+  .adm-tabs { top: 64px; }
+  .ajustes__grupo { grid-template-columns: 1fr; padding: 24px 0; }
+  .fila--admin { grid-template-columns: 1fr; }
+  .fila--admin > .btn, .fila--admin .borrar { justify-self: start; }
+  .adm-tabs a { padding: 0 12px; }
+  .solo-ancho { display: none; }
+}

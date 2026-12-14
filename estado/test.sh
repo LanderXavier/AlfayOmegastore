@@ -10,6 +10,7 @@ D=$(mktemp -d)
 export PRODUCTOS_FILE=$D/productos.json
 export ESTADO_FILE=$D/estado.json
 export IMG_DIR=$D/productos
+export ADMINS_FILE=$D/usuarios.json TIENDA_FILE=$D/tienda.json
 export ADMIN_USER=Lander
 export ADMIN_PASSWORD=clave-de-prueba ADMIN_USER=Lander
 export PORT=$TEST_PORT
@@ -92,6 +93,27 @@ curl -sf -o /dev/null -w '%{http_code}' $BASE/api/imagen/$(echo "$NUEVO_IMG" | g
 
 # Limpiar test-img
 auth -X DELETE $BASE/api/productos/test-img >/dev/null
+
+echo "→ Probando datos de la tienda..."
+curl -sf $BASE/api/tienda | grep -q '"titular"' && echo "  ✓ GET /api/tienda público" || { echo "  ✗ tienda"; kill $P; exit 1; }
+T='{"whatsapp":"099 123 4567","correo":"ventas@alfayomegastore.com","instagram":"@alfayomega","titular":"Hola","bajada":"b","promesa":"p","promesaNota":"n","cierreTitulo":"c","cierreTexto":"t"}'
+[ "$(curl -s -o /dev/null -w '%{http_code}' -X POST -d "$T" $BASE/api/tienda)" = 401 ] && echo "  ✓ sin sesión no se edita" || { echo "  ✗ tienda sin sesión"; kill $P; exit 1; }
+auth -X POST -d "$T" $BASE/api/tienda | grep -q '"whatsapp":"0991234567"' && echo "  ✓ guarda y limpia el WhatsApp" || { echo "  ✗ guardar tienda"; kill $P; exit 1; }
+curl -sf $BASE/api/tienda | grep -q '"instagram":"alfayomega"' && echo "  ✓ la tienda lee lo guardado" || { echo "  ✗ leer tienda"; kill $P; exit 1; }
+[ "$(curl -s -o /dev/null -w '%{http_code}' -b $J -X POST -d "$(echo "$T" | sed 's/099 123 4567/123/')" $BASE/api/tienda)" = 400 ] && echo "  ✓ WhatsApp inválido rechazado" || { echo "  ✗ validación tienda"; kill $P; exit 1; }
+
+echo "→ Probando administradores..."
+[ "$(curl -s -o /dev/null -w '%{http_code}' -b $J -X POST -d '{"usuario":"ana","clave":"corta"}' $BASE/api/admins)" = 400 ] && echo "  ✓ clave corta rechazada" || { echo "  ✗ clave corta"; kill $P; exit 1; }
+auth -X POST -d '{"usuario":"ana","clave":"una-clave-larga"}' $BASE/api/admins | grep -q '"usuario":"ana"' && echo "  ✓ admin creado" || { echo "  ✗ crear admin"; kill $P; exit 1; }
+grep -q 'una-clave-larga' $ADMINS_FILE && { echo "  ✗ clave en texto plano"; kill $P; exit 1; } || echo "  ✓ clave guardada cifrada"
+JA=$D/ana
+curl -sf -c $JA -X POST -d '{"usuario":"ana","clave":"una-clave-larga"}' $BASE/api/login >/dev/null && curl -sf -b $JA $BASE/api/sesion | grep -q '"usuario":"ana"' && echo "  ✓ ana entra con su clave" || { echo "  ✗ login ana"; kill $P; exit 1; }
+cp $JA $D/ana-vieja
+curl -sf -b $JA -c $JA -X POST -d '{"actual":"una-clave-larga","nueva":"otra-clave-larga"}' $BASE/api/clave >/dev/null && curl -sf -b $JA $BASE/api/sesion | grep -q '"ok":true' && echo "  ✓ cambia su clave y sigue dentro" || { echo "  ✗ cambiar clave"; kill $P; exit 1; }
+[ "$(curl -s -o /dev/null -w '%{http_code}' -b $D/ana-vieja $BASE/api/sesion)" = 401 ] && echo "  ✓ la sesión de antes del cambio ya no vale" || { echo "  ✗ sesión vieja sigue"; kill $P; exit 1; }
+[ "$(curl -s -o /dev/null -w '%{http_code}' -b $JA -X DELETE $BASE/api/admins/ana)" = 400 ] && echo "  ✓ no puede borrarse a sí misma" || { echo "  ✗ autoborrado"; kill $P; exit 1; }
+[ "$(curl -s -o /dev/null -w '%{http_code}' -b $JA -X DELETE $BASE/api/admins/Lander)" = 400 ] && echo "  ✓ nadie borra al dueño" || { echo "  ✗ borrar dueño"; kill $P; exit 1; }
+auth -X DELETE $BASE/api/admins/ana >/dev/null && [ "$(curl -s -o /dev/null -w '%{http_code}' -b $JA $BASE/api/sesion)" = 401 ] && echo "  ✓ borrar a ana cierra su sesión" || { echo "  ✗ borrar admin"; kill $P; exit 1; }
 
 echo "→ Probando límite de intentos..."
 for i in 1 2 3 4 5 6 7 8 9 10; do curl -s -o /dev/null -X POST -d '{"usuario":"Lander","clave":"mala"}' $BASE/api/login; done

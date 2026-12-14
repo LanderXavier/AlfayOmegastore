@@ -47,21 +47,79 @@ const guardarJSON = (file, data) => {
 };
 
 const hash = (s) => crypto.createHash('sha256').update(s).digest();
-const credencialesOk = (usuario, clave) => crypto.timingSafeEqual(hash(usuario + ':' + clave), hash(USER + ':' + PASS));
+const FILE_ADMINS = process.env.ADMINS_FILE || path.join(DATA_DIR, 'usuarios.json');
+const FILE_TIENDA = process.env.TIENDA_FILE || path.join(DATA_DIR, 'tienda.json');
 
-// Sesión: cookie "vence.firma" con HMAC cuya llave sale de la clave. Nada en disco;
-// cambiar ADMIN_PASSWORD cierra todas las sesiones. Sin Basic auth: así todo intento pasa por el límite de /api/login.
+// Administradores: el del .env es el dueño (no se borra, su clave se cambia en el servidor: nunca te quedas fuera).
+// Los demás viven en usuarios.json con la clave en scrypt (incluido en Node, sin dependencias).
+const leerAdmins = () => leerJSON(FILE_ADMINS, []);
+const scrypt = (clave, sal) => new Promise((ok, mal) => crypto.scrypt(clave, sal, 32, (e, k) => (e ? mal(e) : ok(k))));
+const cifrar = async (clave) => { const sal = crypto.randomBytes(16).toString('hex'); return 'scrypt$' + sal + '$' + (await scrypt(clave, sal)).toString('hex'); };
+async function verificar(usuario, clave) {
+  if (usuario === USER) return crypto.timingSafeEqual(hash(clave), hash(PASS));
+  const a = leerAdmins().find((x) => x.usuario === usuario);
+  if (!a) { await scrypt(clave, 'relleno'); return false; } // mismo tiempo exista o no el usuario
+  const [, sal, h] = a.hash.split('$');
+  return crypto.timingSafeEqual(await scrypt(clave, sal), Buffer.from(h, 'hex'));
+}
+// Huella de la clave actual: va dentro de la firma, así cambiar o borrar un admin cierra sus sesiones.
+const huella = (usuario) => {
+  if (usuario === USER) return hash(PASS).toString('hex');
+  return leerAdmins().find((x) => x.usuario === usuario)?.hash || null;
+};
+
+// Sesión: cookie "usuario.vence.firma" (HMAC). Nada en disco; cambiar ADMIN_PASSWORD cierra todas las sesiones.
+// Sin Basic auth: así todo intento pasa por el límite de /api/login.
 const LLAVE = crypto.createHmac('sha256', 'ayo-sesion').update(USER + ':' + PASS).digest();
 const DURACION_S = 30 * 24 * 3600;
-const firmar = (vence) => vence + '.' + crypto.createHmac('sha256', LLAVE).update(String(vence)).digest('base64url');
-const cookieSesion = (valor, maxAge) => `ayo_sesion=${valor}; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=${maxAge}`;
-const autorizado = (req) => {
-  const m = (req.headers.cookie || '').match(/(?:^|;\s*)ayo_sesion=([\w.-]+)/);
-  if (!m) return false;
-  const vence = Number(m[1].split('.')[0]);
-  const esperado = Buffer.from(firmar(vence)), dado = Buffer.from(m[1]);
-  return vence > Date.now() && esperado.length === dado.length && crypto.timingSafeEqual(esperado, dado);
+const firma = (u64, vence, h) => crypto.createHmac('sha256', LLAVE).update(u64 + '.' + vence + '.' + h).digest('base64url');
+const crearSesion = (usuario) => {
+  const u64 = Buffer.from(usuario).toString('base64url'), vence = Date.now() + DURACION_S * 1000;
+  return u64 + '.' + vence + '.' + firma(u64, vence, huella(usuario));
 };
+const cookieSesion = (valor, maxAge) => `ayo_sesion=${valor}; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=${maxAge}`;
+// Devuelve el usuario de la sesión o null.
+const autorizado = (req) => {
+  const m = (req.headers.cookie || '').match(/(?:^|;\s*)ayo_sesion=([\w-]+)\.(\d+)\.([\w-]+)/);
+  if (!m) return null;
+  const [, u64, vence, dada] = m;
+  const usuario = Buffer.from(u64, 'base64url').toString();
+  const h = huella(usuario);
+  if (!h || Number(vence) < Date.now()) return null;
+  const esperada = Buffer.from(firma(u64, vence, h)), recibida = Buffer.from(dada);
+  return esperada.length === recibida.length && crypto.timingSafeEqual(esperada, recibida) ? usuario : null;
+};
+const leerCuerpo = (req, max = 1e4) => new Promise((ok) => {
+  let body = '';
+  req.on('data', (c) => { body += c; if (body.length > max) req.destroy(); });
+  req.on('end', () => { try { ok(JSON.parse(body)); } catch { ok({}); } });
+});
+
+// Datos editables de la tienda. Los textos por defecto son los que la tienda trae en el código.
+const TIENDA_DEFAULT = {
+  whatsapp: '09xxxxxxxx', correo: 'xxxxx@alfayomegastore.com', instagram: 'xxxxx',
+  titular: 'Tecnología para tu casa y tu trabajo.',
+  bajada: 'Pide en línea, te confirmamos por WhatsApp y te lo enviamos a cualquier ciudad del Ecuador. Antes de venderte algo, te decimos si de verdad lo necesitas.',
+  promesa: 'Si hay una opción más barata que te sirve igual, te la decimos.',
+  promesaNota: 'Preferimos que vuelvas a que te lleves algo que no usas.',
+  cierreTitulo: 'Cuéntanos qué estás buscando.',
+  cierreTexto: 'Te decimos precio, disponibilidad y cuánto tarda en llegar a tu ciudad.',
+};
+const LIMITES_TIENDA = { titular: 80, bajada: 300, promesa: 140, promesaNota: 200, cierreTitulo: 80, cierreTexto: 200 };
+function validarTienda(d) {
+  const t = {};
+  for (const k of Object.keys(TIENDA_DEFAULT)) {
+    if (typeof d[k] !== 'string') return { error: 'Faltan datos de la tienda.' };
+    t[k] = d[k].trim();
+  }
+  t.whatsapp = t.whatsapp.replace(/[\s-]/g, '');
+  t.instagram = t.instagram.replace(/^@/, '');
+  if (!/^0?9\d{8}$/.test(t.whatsapp)) return { error: 'El WhatsApp debe ser un celular de Ecuador, por ejemplo 0991234567.' };
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(t.correo) || t.correo.length > 100) return { error: 'Revisa el correo, por ejemplo ventas@alfayomegastore.com.' };
+  if (!/^[A-Za-z0-9._]{1,30}$/.test(t.instagram)) return { error: 'El usuario de Instagram solo lleva letras, números, punto y guion bajo.' };
+  for (const [k, max] of Object.entries(LIMITES_TIENDA)) if (!t[k] || t[k].length > max) return { error: `Cada texto debe tener entre 1 y ${max} caracteres (${k}).` };
+  return { tienda: t };
+}
 
 // Solo la tienda (y el dev server local) puede leer la API con la cookie del panel.
 const corsPara = (origin) => ORIGINS.includes(origin)
@@ -194,28 +252,67 @@ const server = http.createServer(async (req, res) => {
     const ip = ipDe(req);
     const f = fallos.get(ip);
     if (f && f.n >= 10 && Date.now() - f.desde < VENTANA) return json(req, res, 429, { error: 'Demasiados intentos. Espera 15 minutos y vuelve a probar.' }, cors);
-    let body = '';
-    req.on('data', c => { body += c; if (body.length > 1e4) req.destroy(); });
-    req.on('end', () => {
-      let d = {};
-      try { d = JSON.parse(body); } catch {}
-      if (typeof d.usuario !== 'string' || typeof d.clave !== 'string' || !credencialesOk(d.usuario.trim(), d.clave)) {
-        const g = f && Date.now() - f.desde < VENTANA ? f : { n: 0, desde: Date.now() };
-        g.n++; fallos.set(ip, g);
-        return json(req, res, 401, { error: 'Usuario o clave incorrectos.' }, cors);
-      }
-      fallos.delete(ip);
-      json(req, res, 200, { ok: true }, { ...cors, 'Set-Cookie': cookieSesion(firmar(Date.now() + DURACION_S * 1000), DURACION_S) });
-    });
-    return;
+    const d = await leerCuerpo(req);
+    const usuario = typeof d.usuario === 'string' ? d.usuario.trim() : '';
+    if (!usuario || typeof d.clave !== 'string' || !(await verificar(usuario, d.clave))) {
+      const g = f && Date.now() - f.desde < VENTANA ? f : { n: 0, desde: Date.now() };
+      g.n++; fallos.set(ip, g);
+      return json(req, res, 401, { error: 'Usuario o clave incorrectos.' }, cors);
+    }
+    fallos.delete(ip);
+    return json(req, res, 200, { ok: true }, { ...cors, 'Set-Cookie': cookieSesion(crearSesion(usuario), DURACION_S) });
   }
   if (url === '/api/logout' && method === 'POST') return json(req, res, 200, { ok: true }, { ...cors, 'Set-Cookie': cookieSesion('', 0) });
 
   if (url === '/' && method === 'GET') { res.writeHead(302, { Location: PANEL_URL }); return res.end(); }
-  if (url === '/api/sesion' && method === 'GET') return json(req, res, autorizado(req) ? 200 : 401, { ok: autorizado(req) }, cors);
+  if (url === '/api/tienda' && method === 'GET') return json(req, res, 200, { ...TIENDA_DEFAULT, ...leerJSON(FILE_TIENDA, {}) }, cors);
 
   // --- AUTENTICADO ---
-  if (!autorizado(req)) return json(req, res, 401, { error: 'Tu sesión terminó. Vuelve a entrar.' }, cors);
+  const yo = autorizado(req);
+  if (url === '/api/sesion' && method === 'GET') return json(req, res, yo ? 200 : 401, { ok: !!yo, usuario: yo, dueno: yo === USER }, cors);
+  if (!yo) return json(req, res, 401, { error: 'Tu sesión terminó. Vuelve a entrar.' }, cors);
+
+  if (url === '/api/tienda' && method === 'POST') {
+    const { tienda, error } = validarTienda(await leerCuerpo(req));
+    if (error) return json(req, res, 400, { error }, cors);
+    guardarJSON(FILE_TIENDA, tienda);
+    return json(req, res, 200, tienda, cors);
+  }
+
+  // --- ADMINISTRADORES ---
+  const listaAdmins = () => [{ usuario: USER, dueno: true }, ...leerAdmins().map(({ usuario, creado, creadoPor }) => ({ usuario, creado, creadoPor }))];
+  if (url === '/api/admins' && method === 'GET') return json(req, res, 200, listaAdmins(), cors);
+  if (url === '/api/admins' && method === 'POST') {
+    const d = await leerCuerpo(req);
+    const usuario = typeof d.usuario === 'string' ? d.usuario.trim() : '';
+    if (!/^[\w.-]{3,30}$/.test(usuario)) return json(req, res, 400, { error: 'El usuario debe tener de 3 a 30 letras, números, punto, guion o guion bajo, sin espacios.' }, cors);
+    if (typeof d.clave !== 'string' || d.clave.length < 10 || d.clave.length > 200) return json(req, res, 400, { error: 'La clave debe tener al menos 10 caracteres.' }, cors);
+    const admins = leerAdmins();
+    if (usuario === USER || admins.some((a) => a.usuario === usuario)) return json(req, res, 409, { error: 'Ese usuario ya existe.' }, cors);
+    admins.push({ usuario, hash: await cifrar(d.clave), creado: new Date().toISOString(), creadoPor: yo });
+    guardarJSON(FILE_ADMINS, admins);
+    return json(req, res, 200, listaAdmins(), cors);
+  }
+  if (url.startsWith('/api/admins/') && method === 'DELETE') {
+    const usuario = decodeURIComponent(url.slice('/api/admins/'.length));
+    if (usuario === USER) return json(req, res, 400, { error: 'El dueño no se puede borrar.' }, cors);
+    if (usuario === yo) return json(req, res, 400, { error: 'No puedes borrarte a ti mismo. Pídeselo a otro administrador.' }, cors);
+    const admins = leerAdmins();
+    if (!admins.some((a) => a.usuario === usuario)) return json(req, res, 404, { error: 'Ese usuario no existe.' }, cors);
+    guardarJSON(FILE_ADMINS, admins.filter((a) => a.usuario !== usuario));
+    return json(req, res, 200, listaAdmins(), cors);
+  }
+  if (url === '/api/clave' && method === 'POST') {
+    if (yo === USER) return json(req, res, 400, { error: 'La clave del dueño se cambia en el .env del servidor.' }, cors);
+    const d = await leerCuerpo(req);
+    if (typeof d.actual !== 'string' || !(await verificar(yo, d.actual))) return json(req, res, 400, { error: 'Tu clave actual no es esa.' }, cors);
+    if (typeof d.nueva !== 'string' || d.nueva.length < 10 || d.nueva.length > 200) return json(req, res, 400, { error: 'La clave nueva debe tener al menos 10 caracteres.' }, cors);
+    const admins = leerAdmins();
+    admins.find((a) => a.usuario === yo).hash = await cifrar(d.nueva);
+    guardarJSON(FILE_ADMINS, admins);
+    // la huella cambió: la sesión vieja ya no vale, se entrega una nueva
+    return json(req, res, 200, { ok: true }, { ...cors, 'Set-Cookie': cookieSesion(crearSesion(yo), DURACION_S) });
+  }
 
   // --- PRODUCTOS (CRUD) ---
   if (url === '/api/productos' && method === 'POST') {
