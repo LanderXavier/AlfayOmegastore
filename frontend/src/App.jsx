@@ -337,7 +337,7 @@ function Tienda({ ruta }) {
       ponerSeo({
         titulo: `${producto.nombre} en Quito · ${precio(producto.precio)} · Alfa y Omega`,
         descripcion: `${producto.descripcion || producto.detalles.join(', ')} Envíos a todo Ecuador desde Quito.`.slice(0, 160),
-        ruta: `/p/${encodeURIComponent(producto.id)}`, imagen, datos: productoLd(producto, imagen),
+        ruta: `/p/${encodeURIComponent(producto.id)}`, imagen, datos: imagen && productoLd(producto, imagen), // Google exige foto en la ficha de producto: sin foto, sin ficha
       })
     } else {
       const descripcion = 'Tienda tecnológica en Quito: celulares, accesorios, audio y equipos para casa y oficina. Envíos a todo Ecuador y te decimos si de verdad lo necesitas.'

@@ -23,6 +23,7 @@ export function ponerSeo({ titulo, descripcion, ruta, imagen, datos }) {
   meta('meta[property="og:url"]', 'content', url)
   meta('meta[property="og:image"]', 'content', imagen || `${SITIO}/og.png`)
   let ld = document.getElementById('ld')
+  if (!datos) return ld?.remove()
   if (!ld) ld = Object.assign(document.createElement('script'), { id: 'ld', type: 'application/ld+json' })
   ld.textContent = JSON.stringify(datos)
   document.head.append(ld)
@@ -49,7 +50,7 @@ export const productoLd = (p, imagen) => ({
   '@type': 'Product',
   name: p.nombre,
   description: p.descripcion || p.detalles.join('. '),
-  ...(imagen && { image: imagen }),
+  image: imagen,
   category: p.categoria,
   ...(marca(p) && { brand: { '@type': 'Brand', name: marca(p) } }),
   offers: {
