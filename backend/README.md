@@ -4,10 +4,10 @@
 
 ## Qué hace
 
-- `site/` (Cloudflare Pages) muestra catálogo y estado; los lee de esta API.
-- `estado/` es solo API: guarda productos, imágenes y el estado abierto/cerrado, y maneja la sesión del panel.
-- El **panel** es parte de la app React de la tienda: `https://alfayomegastore.com/admin` (`site/src/Admin.jsx`, `site/src/admin.css`, se carga aparte). `https://estado.alfayomegastore.com/` redirige ahí.
-- La tienda **nunca depende del backend para cargar**: si no responde, usa el último catálogo guardado en el navegador o `site/src/productos.js`, y la cabecera no muestra estado.
+- `frontend/` (Cloudflare Pages) muestra catálogo y estado; los lee de esta API.
+- `backend/` es solo API: guarda productos, imágenes y el estado abierto/cerrado, y maneja la sesión del panel.
+- El **panel** es parte de la app React de la tienda: `https://alfayomegastore.com/admin` (`frontend/src/Admin.jsx`, `frontend/src/admin.css`, se carga aparte). `https://estado.alfayomegastore.com/` redirige ahí.
+- La tienda **nunca depende del backend para cargar**: si no responde, usa el último catálogo guardado en el navegador o `frontend/src/productos.js`, y la cabecera no muestra estado.
 
 ## API
 
@@ -55,7 +55,7 @@ El CPU del servidor (AMD E1-1500) no tiene SSE4.2, y los binarios de `sharp` mue
 
 ## Credenciales
 
-Dueño del panel: `ADMIN_USER` del `.env` (`Lander`), no se puede borrar ni cambiar desde el panel, así nunca quedas fuera. Otros administradores viven en `data/usuarios.json` con la clave en scrypt (sin dependencias). La clave **solo** está en el `.env` del servidor y en `estado/CREDENCIALES.local.md` (ignorado por git). El repo es público: nunca pongas la clave en el código.
+Dueño del panel: `ADMIN_USER` del `.env` (`Lander`), no se puede borrar ni cambiar desde el panel, así nunca quedas fuera. Otros administradores viven en `data/usuarios.json` con la clave en scrypt (sin dependencias). La clave **solo** está en el `.env` del servidor y en `backend/CREDENCIALES.local.md` (ignorado por git). El repo es público: nunca pongas la clave en el código.
 
 Sesión: cookie `HttpOnly; Secure; SameSite=Strict` con "usuario.vence.firma"; la firma incluye la huella de la clave del usuario, así cambiarla o borrar al admin cierra sus sesiones (HMAC con llave derivada de la clave; nada en disco). Cambiar `ADMIN_PASSWORD` cierra todas las sesiones. No hay Basic auth: todo intento pasa por el límite de `/api/login`. CORS con credenciales solo para los orígenes de la tienda (y `localhost:5173` para desarrollo).
 

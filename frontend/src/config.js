@@ -12,7 +12,7 @@ export const TIENDA = {
   cierreTexto: 'Te decimos precio, disponibilidad y cuánto tarda en llegar a tu ciudad.',
 }
 
-export const API = import.meta.env.VITE_API || 'https://estado.alfayomegastore.com' // backend en debian-lander (estado/); VITE_API para probar en local
+export const API = import.meta.env.VITE_API || 'https://estado.alfayomegastore.com' // backend en debian-lander (backend/); VITE_API para probar en local
 export const ESTADO_URL = `${API}/api/estado`
 
 export const waLink = (texto = '') =>

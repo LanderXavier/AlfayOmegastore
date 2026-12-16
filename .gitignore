@@ -3,7 +3,7 @@ dist
 .wrangler
 .env*
 !.env.example
-estado/data
+backend/data
 *.local.md
 *.zip
 .DS_Store
