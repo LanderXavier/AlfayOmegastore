@@ -53,7 +53,8 @@ Para probar la tienda contra un backend local: `VITE_API=http://localhost:8099 n
 1. **Catálogo real**: cargarlo desde el panel (`estado.alfayomegastore.com`). Hoy la API sirve los 12 productos de ejemplo.
 2. **Contactos reales**: se cargan desde el panel (`/admin/datos`). Hoy siguen los marcadores (`09xxxxxxxx`, `xxxxx@…`, `xxxxx`); hasta cambiarlos, los botones de WhatsApp no abren un chat real. `site/src/config.js` (`TIENDA`) es solo el respaldo.
 3. Clave del panel más larga (hoy 9 dígitos; hay límite de 10 intentos por IP cada 15 min).
-4. `site/public/bloque.svg` no lo usa ningún archivo del repo; `site/README.md` es el de la plantilla de Vite.
+4. **Perfil de Empresa de Google** (para salir en el mapa con búsquedas como "cargadores ugreen quito"): esperando el WhatsApp real. Nombre `Alfa y Omega Tienda Tecnológica` sin palabras extra, categoría `Tienda de electrónica` (+ accesorios para celulares, celulares), web `https://alfayomegastore.com`. Falta saber si hay local que se pueda visitar o solo zona de servicio. Verificación por video.
+5. `site/public/bloque.svg` no lo usa ningún archivo del repo; `site/README.md` es el de la plantilla de Vite.
 
 No presentes la tienda como terminada hasta cerrar 1 y 2. Al publicar cambios: build, deploy a Pages, `git push` a `main`.
 
