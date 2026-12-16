@@ -216,6 +216,7 @@ button.btn { border: 0; cursor: pointer; }
 .cantidad button:disabled { opacity: .4; cursor: not-allowed; }
 .cantidad span { min-width: 28px; text-align: center; font-weight: 800; font-variant-numeric: tabular-nums; }
 .carrito__pie { padding: 20px 24px 24px; border-top: 1px solid var(--linea); display: grid; gap: 14px; background: var(--blanco); }
+.carrito__datos { display: grid; gap: 14px; }
 .total { display: flex; justify-content: space-between; align-items: baseline; font-weight: 700; font-size: 1.1rem; }
 .total .precio { font-size: 1.6rem; }
 .campo { display: grid; gap: 6px; font-weight: 700; font-size: .9rem; }

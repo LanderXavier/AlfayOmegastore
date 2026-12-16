@@ -1,6 +1,6 @@
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react'
 import { flushSync } from 'react-dom'
-import { waLink } from './config'
+import { API, waLink } from './config'
 import { useTienda } from './useTienda'
 import { ponerSeo, tiendaLd, productoLd } from './seo'
 import { useEstado, TEXTO_ESTADO } from './useEstado'
@@ -215,6 +215,9 @@ function Carrito({ abierto, cerrar, carrito, estado }) {
   const ref = useRef(null)
   const [nombre, setNombre] = useState('')
   const [ciudad, setCiudad] = useState('')
+  const [telefono, setTelefono] = useState('')
+  const [error, setError] = useState('')
+  const [enviando, setEnviando] = useState(false)
 
   useEffect(() => {
     const d = ref.current
@@ -222,8 +225,29 @@ function Carrito({ abierto, cerrar, carrito, estado }) {
     if (!abierto && d.open) d.close()
   }, [abierto])
 
-  const enviar = () => {
-    window.open(waLink(mensajePedido(carrito.lineas, carrito.total, { nombre, ciudad })), '_blank', 'noopener')
+  // El pedido se registra en el panel y luego se abre WhatsApp. Si el servidor no responde, WhatsApp igual:
+  // nunca se pierde una venta por el servidor casero.
+  const enviar = async (e) => {
+    e.preventDefault()
+    setError('')
+    if (!nombre.trim() || !ciudad.trim()) return setError('Escribe tu nombre y la ciudad de entrega.')
+    if (!/^0?9\d{8}$/.test(telefono.replace(/[\s-]/g, ''))) return setError('Escribe tu WhatsApp, por ejemplo 0991234567.')
+    const ventana = window.open('', '_blank') // se abre ya: después de esperar al servidor el navegador la bloquearía
+    setEnviando(true)
+    let numero = null
+    try {
+      const r = await fetch(`${API}/api/pedidos`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, signal: AbortSignal.timeout(6000),
+        body: JSON.stringify({ cliente: { nombre, telefono, ciudad }, lineas: carrito.lineas.map(({ p, cant }) => ({ id: p.id, cant })) }),
+      })
+      const d = await r.json().catch(() => ({}))
+      if (r.status === 400) { ventana?.close(); setEnviando(false); return setError(d.error) } // dato mal o producto agotado: se corrige aquí
+      if (r.ok) numero = d.numero
+    } catch { /* sin servidor: el pedido va solo por WhatsApp */ }
+    setEnviando(false)
+    const url = waLink(mensajePedido(carrito.lineas, carrito.total, { nombre, ciudad, numero }))
+    if (ventana) { ventana.opener = null; ventana.location = url } else location.href = url
+    if (numero) carrito.vaciar()
   }
 
   return (
@@ -260,14 +284,20 @@ function Carrito({ abierto, cerrar, carrito, estado }) {
 
           <div className="carrito__pie">
             <div className="total"><span>Total</span><span className="precio">{precio(carrito.total)}</span></div>
-            <label className="campo"><span className="campo__t">Tu nombre <span>(opcional)</span></span>
-              <input value={nombre} onChange={(e) => setNombre(e.target.value)} autoComplete="name" maxLength={60} />
+            <form className="carrito__datos" onSubmit={enviar} noValidate>
+            <label className="campo"><span className="campo__t">Tu nombre</span>
+              <input value={nombre} onChange={(e) => setNombre(e.target.value)} autoComplete="name" maxLength={60} required />
             </label>
-            <label className="campo"><span className="campo__t">Ciudad y dirección de entrega <span>(opcional)</span></span>
-              <input value={ciudad} onChange={(e) => setCiudad(e.target.value)} placeholder="Ej.: Cuenca, Av. Solano y 12 de Abril" maxLength={120} autoComplete="street-address" />
+            <label className="campo"><span className="campo__t">Tu WhatsApp</span>
+              <input value={telefono} onChange={(e) => setTelefono(e.target.value)} type="tel" inputMode="tel" autoComplete="tel-national" placeholder="0991234567" maxLength={14} required />
+            </label>
+            <label className="campo"><span className="campo__t">Ciudad y dirección de entrega</span>
+              <input value={ciudad} onChange={(e) => setCiudad(e.target.value)} placeholder="Ej.: Cuenca, Av. Solano y 12 de Abril" maxLength={120} autoComplete="street-address" required />
             </label>
             {estado === 'cerrada' && <p className="aviso">Ahora estamos cerrados. Envía tu pedido igual y te respondemos apenas abramos.</p>}
-            <button className="btn btn--full" onClick={enviar}><Icon name="chat" /> Enviar pedido por WhatsApp</button>
+            {error && <p className="aviso" role="alert">{error}</p>}
+            <button className="btn btn--full" disabled={enviando}><Icon name="chat" /> {enviando ? 'Enviando…' : 'Enviar pedido por WhatsApp'}</button>
+            </form>
             <p className="nota">Te confirmamos por WhatsApp el precio final, el envío por Servientrega u otro courier y el tiempo de entrega.</p>
           </div>
         </>
@@ -278,7 +308,7 @@ function Carrito({ abierto, cerrar, carrito, estado }) {
 
 export default function App() {
   const ruta = useRuta()
-  if (ruta === 'admin' || ruta.startsWith('admin/')) return <Suspense fallback={<div className="login" aria-busy="true" />}><Admin seccion={ruta.slice(6) || 'productos'} /></Suspense>
+  if (ruta === 'admin' || ruta.startsWith('admin/')) return <Suspense fallback={<div className="login" aria-busy="true" />}><Admin seccion={ruta.slice(6) || 'pedidos'} /></Suspense>
   return <Tienda ruta={ruta} />
 }
 

@@ -8,4 +8,5 @@ assert.doesNotMatch(m, /—/) // R-02: sin rayas en el texto
 assert.match(m, /Total: \$16,00/)
 assert.match(m, /Nombre: Ana\n\n¿Está/) // sin sector no queda línea vacía extra
 assert.doesNotMatch(m, /Envío a/)
+assert.match(mensajePedido([{ p, cant: 1 }], 8, { numero: 7 }), /pedido #7:/) // pedido ya registrado en la tienda
 console.log('OK')

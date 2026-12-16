@@ -10,7 +10,7 @@ D=$(mktemp -d)
 export PRODUCTOS_FILE=$D/productos.json
 export ESTADO_FILE=$D/estado.json
 export IMG_DIR=$D/productos
-export ADMINS_FILE=$D/usuarios.json TIENDA_FILE=$D/tienda.json
+export ADMINS_FILE=$D/usuarios.json TIENDA_FILE=$D/tienda.json PEDIDOS_FILE=$D/pedidos.json CLIENTES_FILE=$D/clientes.json
 export ADMIN_USER=Lander
 export ADMIN_PASSWORD=clave-de-prueba ADMIN_USER=Lander
 export PORT=$TEST_PORT
@@ -126,6 +126,20 @@ curl -sf -b $JA -c $JA -X POST -d '{"actual":"una-clave-larga","nueva":"otra-cla
 [ "$(curl -s -o /dev/null -w '%{http_code}' -b $JA -X DELETE $BASE/api/admins/ana)" = 400 ] && echo "  ✓ no puede borrarse a sí misma" || { echo "  ✗ autoborrado"; kill $P; exit 1; }
 [ "$(curl -s -o /dev/null -w '%{http_code}' -b $JA -X DELETE $BASE/api/admins/Lander)" = 400 ] && echo "  ✓ nadie borra al dueño" || { echo "  ✗ borrar dueño"; kill $P; exit 1; }
 auth -X DELETE $BASE/api/admins/ana >/dev/null && [ "$(curl -s -o /dev/null -w '%{http_code}' -b $JA $BASE/api/sesion)" = 401 ] && echo "  ✓ borrar a ana cierra su sesión" || { echo "  ✗ borrar admin"; kill $P; exit 1; }
+
+echo "→ Probando pedidos, stock y clientes..."
+falla() { echo "  ✗ $1"; kill $P; exit 1; }
+auth -X POST $BASE/api/productos -H 'Content-Type: application/json' -d '{"id":"st-1","categoria":"audio","nombre":"Parlante","precio":10,"disponible":true,"stock":3}' | grep -q '"stock":3' && echo "  ✓ producto con stock" || falla "stock"
+[ "$(curl -s -o /dev/null -w '%{http_code}' -X POST $BASE/api/productos -H 'Content-Type: application/json' -d '{"id":"st-2","categoria":"audio","nombre":"x","precio":1,"stock":-1}' -b $J)" = 400 ] && echo "  ✓ stock negativo: 400" || falla "stock negativo"
+PED='{"cliente":{"nombre":"Ana","telefono":"099 123 4567","ciudad":"Cuenca"},"lineas":[{"id":"st-1","cant":3,"precio":0.01}]}'
+curl -sf -X POST $BASE/api/pedidos -d "$PED" | grep -q '"numero":1,"total":30' && echo "  ✓ pedido público con precio del catálogo" || falla "crear pedido"
+[ "$(curl -s -o /dev/null -w '%{http_code}' -X POST $BASE/api/pedidos -d '{"cliente":{"nombre":"A","telefono":"123","ciudad":"Q"},"lineas":[{"id":"st-1","cant":1}]}')" = 400 ] && echo "  ✓ teléfono inválido: 400" || falla "teléfono"
+[ "$(curl -s -o /dev/null -w '%{http_code}' $BASE/api/pedidos)" = 401 ] && echo "  ✓ ver pedidos pide sesión" || falla "pedidos públicos"
+auth -X POST $BASE/api/pedidos/1 -d '{"estado":"confirmado"}' >/dev/null && auth $BASE/api/productos/st-1 | grep -q '"disponible":false,"stock":0' && echo "  ✓ confirmar descuenta stock y agota" || falla "descontar"
+auth -X POST $BASE/api/pedidos/1 -d '{"estado":"enviado"}' >/dev/null && auth $BASE/api/productos/st-1 | grep -q '"stock":0' && echo "  ✓ enviar no descuenta dos veces" || falla "doble descuento"
+auth -X POST $BASE/api/pedidos/1 -d '{"estado":"cancelado"}' >/dev/null && auth $BASE/api/productos/st-1 | grep -q '"disponible":true,"stock":3' && echo "  ✓ cancelar devuelve el stock" || falla "devolver"
+auth $BASE/api/clientes | grep -q '"telefono":"0991234567","pedidos":1,"total":0' && echo "  ✓ cliente armado desde el pedido (cancelado no suma)" || falla "clientes"
+auth -X POST $BASE/api/clientes/0991234567 -d '{"notas":"Prefiere Servientrega"}' >/dev/null && auth $BASE/api/clientes | grep -q 'Prefiere Servientrega' && echo "  ✓ notas del cliente" || falla "notas"
 
 echo "→ Probando límite de intentos..."
 for i in 1 2 3 4 5 6 7 8 9 10; do curl -s -o /dev/null -X POST -d '{"usuario":"Lander","clave":"mala"}' $BASE/api/login; done

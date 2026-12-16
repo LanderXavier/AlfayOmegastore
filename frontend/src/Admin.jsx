@@ -162,7 +162,7 @@ function Login({ aviso, onEntrar }) {
   )
 }
 
-const SECCIONES = [['productos', 'Productos'], ['datos', <>Datos<span className="solo-ancho"> de la tienda</span></>], ['admins', 'Administradores']]
+const SECCIONES = [['pedidos', 'Pedidos', 'cart'], ['clientes', 'Clientes', 'users'], ['productos', 'Productos', 'box'], ['datos', 'Datos de la tienda', 'store'], ['admins', 'Administradores', 'key']]
 
 function Panel({ seccion, yo, onSalir, onVencida }) {
   const [productos, setProductos] = useState(null) // null = cargando
@@ -194,7 +194,8 @@ function Panel({ seccion, yo, onSalir, onVencida }) {
   }, [onVencida])
 
   const cargar = useCallback(() => {
-    api('/api/productos').then((d) => setProductos(d.productos.filter((p) => p?.id && typeof p.nombre === 'string' && Number.isFinite(p.precio)))) // uno dañado no debe tumbar el panel.catch((e) => setErrorLista(mensaje(e)))
+    api('/api/productos').then((d) => setProductos(d.productos.filter((p) => p?.id && typeof p.nombre === 'string' && Number.isFinite(p.precio)))) // uno dañado no debe tumbar el panel
+      .catch((e) => setErrorLista(mensaje(e)))
     api('/api/estado').then(setEstado).catch(() => setEstado(false))
   }, [])
   useEffect(() => { cargar() }, [cargar])
@@ -239,17 +240,20 @@ function Panel({ seccion, yo, onSalir, onVencida }) {
 
       <EstadoTienda estado={estado} onCambiar={cambiarEstado} />
 
-      <nav className="adm-tabs" aria-label="Secciones del panel">
-        <div className="wrap">
-          {SECCIONES.map(([id, nombre]) => (
-            <a key={id} href={id === 'productos' ? '/admin' : `/admin/${id}`} aria-current={seccion === id ? 'page' : undefined}>{nombre}</a>
-          ))}
-        </div>
+      <div className="adm-cuerpo">
+      <nav className="adm-menu" aria-label="Secciones del panel">
+        {SECCIONES.map(([id, nombre, icono]) => (
+          <a key={id} href={id === 'pedidos' ? '/admin' : `/admin/${id}`} aria-current={seccion === id ? 'page' : undefined}>
+            <Icon name={icono} size={18} /> {nombre}
+          </a>
+        ))}
       </nav>
 
-      <main className="wrap adm-main">
+      <main className="adm-main">
         {seccion === 'datos' ? <DatosTienda conSesion={conSesion} avisar={avisar} />
           : seccion === 'admins' ? <Admins yo={yo} conSesion={conSesion} avisar={avisar} />
+          : seccion === 'pedidos' ? <Pedidos conSesion={conSesion} avisar={avisar} onStock={cargar} />
+          : seccion === 'clientes' ? <Clientes conSesion={conSesion} avisar={avisar} />
           : (
         <section aria-labelledby="t-productos">
           <div className="adm-cabeza">
@@ -293,7 +297,7 @@ function Panel({ seccion, yo, onSalir, onVencida }) {
                   </div>
                   <div className="fila__info">
                     <p className="fila__nombre">{p.nombre}</p>
-                    <p className="fila__meta">{catDe(p.categoria).nombre} · <b>{precio(p.precio)}</b>{!p.disponible && <> · <span className="fila__agotado">Agotado</span></>}</p>
+                    <p className="fila__meta">{catDe(p.categoria).nombre} · <b>{precio(p.precio)}</b>{p.stock != null && <> · {p.stock} en stock</>}{!p.disponible && <> · <span className="fila__agotado">Agotado</span></>}</p>
                   </div>
                   <label className="switch">
                     <input type="checkbox" role="switch" checked={p.disponible} onChange={() => alternar(p)} />
@@ -309,6 +313,7 @@ function Panel({ seccion, yo, onSalir, onVencida }) {
         </section>
           )}
       </main>
+      </div>
 
       {editando && (
         <Editor
@@ -373,6 +378,7 @@ function Editor({ producto, conSesion, onCerrar, onGuardado, onBorrado }) {
     categoria: producto.categoria || CATEGORIAS[0].id,
     precio: producto.precio != null ? String(producto.precio).replace('.', ',') : '',
     disponible: producto.disponible ?? true,
+    stock: producto.stock != null ? String(producto.stock) : '',
     descripcion: producto.descripcion || '',
     detalles: (producto.detalles || []).join('\n'),
   }))
@@ -422,6 +428,8 @@ function Editor({ producto, conSesion, onCerrar, onGuardado, onBorrado }) {
     const errs = {}
     if (!f.nombre.trim()) errs.nombre = 'Ponle un nombre.'
     if (!(precioN > 0)) errs.precio = 'Escribe un precio mayor que 0, por ejemplo 18 o 18,50.'
+    const stockN = f.stock.trim() === '' ? null : Number(f.stock)
+    if (stockN !== null && !(Number.isInteger(stockN) && stockN >= 0)) errs.stock = 'Escribe un número entero, o déjalo vacío.'
     setErrores(errs)
     if (Object.keys(errs).length) return
     setOcupado('guardando')
@@ -434,7 +442,7 @@ function Editor({ producto, conSesion, onCerrar, onGuardado, onBorrado }) {
         encuadres.push(x.encuadre || null)
       }
       const p = await conSesion(() => enviarJSON(nuevo ? '/api/productos' : `/api/productos/${encodeURIComponent(producto.id)}`, {
-        nombre: f.nombre.trim(), categoria: f.categoria, precio: precioN, disponible: f.disponible, descripcion: f.descripcion.trim(),
+        nombre: f.nombre.trim(), categoria: f.categoria, precio: precioN, disponible: f.disponible, stock: stockN, descripcion: f.descripcion.trim(),
         detalles: f.detalles.split('\n').map((s) => s.trim()).filter(Boolean), imagenes, originales, encuadres,
       }))
       onGuardado(p, nuevo)
@@ -526,10 +534,18 @@ function Editor({ producto, conSesion, onCerrar, onGuardado, onBorrado }) {
             </label>
           </div>
 
-          <label className="switch switch--campo">
-            <input type="checkbox" role="switch" checked={f.disponible} onChange={campo('disponible')} />
-            <span>Disponible para vender</span>
-          </label>
+          <div className="dos">
+            <label className="campo">
+              <span className="campo__t">Unidades en stock <span>(opcional)</span></span>
+              <input value={f.stock} onChange={campo('stock')} inputMode="numeric" placeholder="Sin contar"
+                aria-invalid={!!errores.stock} aria-describedby="e-stock" />
+              <span id="e-stock" className={errores.stock ? 'campo__error' : 'campo__ayuda'}>{errores.stock || 'Baja sola al confirmar un pedido; en 0 sale agotado.'}</span>
+            </label>
+            <label className="switch switch--campo">
+              <input type="checkbox" role="switch" checked={f.disponible} onChange={campo('disponible')} />
+              <span>Disponible para vender</span>
+            </label>
+          </div>
 
           <label className="campo">
             <span className="campo__t">Descripción <span>(una o dos frases)</span></span>
@@ -741,6 +757,161 @@ function Admins({ yo, conSesion, avisar }) {
       )}
     </div>
   )
+}
+
+// --- Pedidos (ERP): llegan del carrito de la tienda; el stock se mueve al confirmar o cancelar (en el servidor). ---
+const ESTADOS = { nuevo: 'Nuevo', confirmado: 'Confirmado', enviado: 'Enviado', entregado: 'Entregado', cancelado: 'Cancelado' }
+const FILTROS = [
+  ['abiertos', 'Por atender', (p) => p.estado === 'nuevo' || p.estado === 'confirmado'],
+  ['enviado', 'Enviados', (p) => p.estado === 'enviado'],
+  ['cerrados', 'Entregados y cancelados', (p) => p.estado === 'entregado' || p.estado === 'cancelado'],
+  ['todos', 'Todos', () => true],
+]
+const fecha = (iso) => new Date(iso).toLocaleString('es-EC', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })
+const waCliente = (tel, texto = '') => `https://wa.me/593${tel.slice(1)}${texto ? `?text=${encodeURIComponent(texto)}` : ''}`
+
+function useLista(ruta, conSesion) {
+  const [lista, setLista] = useState(null)
+  const [error, setError] = useState('')
+  const cargar = useCallback(() => {
+    conSesion(() => api(ruta)).then((d) => { setError(''); setLista(d) }).catch((e) => { if (e.status !== 401) setError(mensaje(e)) })
+  }, [ruta, conSesion])
+  useEffect(() => { cargar() }, [cargar])
+  return [lista, setLista, error, cargar]
+}
+
+function Pedidos({ conSesion, avisar, onStock }) {
+  const [lista, setLista, error, cargar] = useLista('/api/pedidos', conSesion)
+  const [filtro, setFiltro] = useState('abiertos')
+
+  const cambiar = async (p, estado) => {
+    try {
+      const n = await conSesion(() => enviarJSON(`/api/pedidos/${p.numero}`, { estado }))
+      setLista((l) => l.map((x) => (x.numero === n.numero ? n : x)))
+      avisar(`Pedido #${p.numero}: ${ESTADOS[estado].toLowerCase()}.`)
+      onStock() // el stock y "disponible" pudieron cambiar
+    } catch (e) { if (e.status !== 401) avisar(mensaje(e), true) }
+  }
+
+  const [mes] = useState(() => new Date().toISOString().slice(0, 7))
+  const delMes = (lista || []).filter((p) => p.creado.startsWith(mes) && p.estado !== 'cancelado')
+  const [, , cumple] = FILTROS.find(([id]) => id === filtro)
+  const visibles = (lista || []).filter(cumple)
+
+  return (
+    <section aria-labelledby="t-pedidos">
+      <div className="adm-cabeza">
+        <h2 id="t-pedidos">Pedidos</h2>
+        <button className="btn btn--line" onClick={cargar}>Actualizar</button>
+      </div>
+      {lista && <p className="adm-resumen">Este mes: <b>{precio(delMes.reduce((s, p) => s + p.total, 0))}</b> en {delMes.length} {delMes.length === 1 ? 'pedido' : 'pedidos'} · <b>{lista.filter(FILTROS[0][2]).length}</b> por atender</p>}
+
+      <div className="adm-filtros" role="group" aria-label="Filtrar pedidos">
+        {FILTROS.map(([id, nombre]) => <button key={id} aria-pressed={filtro === id} onClick={() => setFiltro(id)}>{nombre}</button>)}
+      </div>
+
+      {error ? (
+        <div className="vacio"><p><b>No pudimos traer los pedidos.</b> {error}</p><div className="vacio__acciones"><button className="btn" onClick={cargar}>Probar de nuevo</button></div></div>
+      ) : !lista ? <p className="adm-cargando" aria-busy="true">Cargando pedidos…</p>
+        : !visibles.length ? (
+          <div className="vacio"><p><b>{lista.length ? 'Nada en esta lista.' : 'Todavía no llegan pedidos.'}</b> {!lista.length && 'Cuando alguien envíe su carrito desde la tienda, aparece aquí.'}</p></div>
+        ) : (
+          <ul className="filas">
+            {visibles.map((p) => (
+              <li key={p.numero} className={`fila fila--pedido fila--${p.estado}`}>
+                <div className="fila__info">
+                  <p className="fila__nombre">#{p.numero} · {p.cliente.nombre}</p>
+                  <p className="fila__meta">{fecha(p.creado)} · {p.cliente.ciudad} · <b>{precio(p.total)}</b></p>
+                  <details className="fila__detalle">
+                    <summary>{p.lineas.reduce((s, l) => s + l.cant, 0)} {p.lineas.length === 1 && p.lineas[0].cant === 1 ? 'producto' : 'productos'}</summary>
+                    <ul>{p.lineas.map((l) => <li key={l.id}>{l.cant} × {l.nombre} · {precio(l.precio * l.cant)}</li>)}</ul>
+                    {p.por && <p className="fila__meta">Último cambio de {p.por}, {fecha(p.actualizado)}</p>}
+                  </details>
+                </div>
+                <a className="btn btn--line btn--sm" href={waCliente(p.cliente.telefono, `¡Hola ${p.cliente.nombre}! Te escribimos de Alfa y Omega por tu pedido #${p.numero}.`)} target="_blank" rel="noopener">
+                  <Icon name="chat" size={18} /> {p.cliente.telefono}
+                </a>
+                <label className="campo fila__estado">
+                  <span className="sr">Estado del pedido #{p.numero}</span>
+                  <select value={p.estado} onChange={(e) => cambiar(p, e.target.value)}>
+                    {Object.entries(ESTADOS).map(([id, n]) => <option key={id} value={id}>{n}</option>)}
+                  </select>
+                </label>
+              </li>
+            ))}
+          </ul>
+        )}
+    </section>
+  )
+}
+
+// --- Clientes (CRM): salen de los pedidos, agrupados por WhatsApp. Las notas son lo único que se escribe. ---
+function Clientes({ conSesion, avisar }) {
+  const [lista, setLista, error, cargar] = useLista('/api/clientes', conSesion)
+  const [busqueda, setBusqueda] = useState('')
+  const q = busqueda.trim().toLowerCase()
+  const visibles = (lista || []).filter((c) => !q || `${c.nombre} ${c.telefono} ${c.ciudad}`.toLowerCase().includes(q))
+
+  const guardarNota = async (c, notas) => {
+    try {
+      await conSesion(() => enviarJSON(`/api/clientes/${encodeURIComponent(c.telefono)}`, { notas }))
+      setLista((l) => l.map((x) => (x.telefono === c.telefono ? { ...x, notas: notas.trim() } : x)))
+      avisar(`Nota guardada: ${c.nombre}.`)
+    } catch (e) { if (e.status !== 401) avisar(mensaje(e), true) }
+  }
+
+  return (
+    <section aria-labelledby="t-clientes">
+      <div className="adm-cabeza">
+        <h2 id="t-clientes">Clientes {lista && <span className="adm-n">{lista.length}</span>}</h2>
+      </div>
+      {lista?.length > 6 && (
+        <label className="buscar adm-buscar">
+          <Icon name="search" size={20} />
+          <span className="buscar__t">Buscar</span>
+          <input type="search" value={busqueda} onChange={(e) => setBusqueda(e.target.value)} placeholder="nombre, WhatsApp o ciudad" />
+        </label>
+      )}
+      {error ? (
+        <div className="vacio"><p><b>No pudimos traer los clientes.</b> {error}</p><div className="vacio__acciones"><button className="btn" onClick={cargar}>Probar de nuevo</button></div></div>
+      ) : !lista ? <p className="adm-cargando" aria-busy="true">Cargando clientes…</p>
+        : !visibles.length ? <div className="vacio"><p><b>{lista.length ? `Nadie coincide con «${busqueda.trim()}».` : 'Todavía no hay clientes.'}</b> {!lista.length && 'Cada persona que hace un pedido en la tienda queda aquí, con su historial.'}</p></div>
+        : (
+          <ul className="filas">
+            {visibles.map((c) => (
+              <li key={c.telefono} className="cliente">
+                <details>
+                  <summary>
+                    <span className="cliente__nombre">{c.nombre}</span>
+                    <b className="cliente__total">{precio(c.total)}</b>
+                  </summary>
+                  <div className="cliente__mas">
+                    <p className="fila__meta">{c.ciudad} · {c.pedidos} {c.pedidos === 1 ? 'pedido' : 'pedidos'} · último {fecha(c.ultimo)}</p>
+                    <a className="btn btn--line btn--sm" href={waCliente(c.telefono)} target="_blank" rel="noopener"><Icon name="chat" size={18} /> {c.telefono}</a>
+                    <NotaCliente cliente={c} onGuardar={guardarNota} />
+                  </div>
+                </details>
+              </li>
+            ))}
+          </ul>
+        )}
+    </section>
+  )
+}
+
+function NotaCliente({ cliente, onGuardar }) {
+  const [notas, setNotas] = useState(cliente.notas)
+  const [guardando, setGuardando] = useState(false)
+  const guardar = async (e) => { e.preventDefault(); setGuardando(true); await onGuardar(cliente, notas); setGuardando(false) }
+  return (
+    <form className="nota-cliente" onSubmit={guardar}>
+      <label className="campo">
+        <span className="campo__t">Nota</span>
+        <textarea rows={3} maxLength={1000} value={notas} onChange={(e) => setNotas(e.target.value)} placeholder="Ej.: prefiere Servientrega, paga por transferencia" />
+      </label>
+      <button className="btn btn--sm" disabled={guardando || notas.trim() === cliente.notas}>{guardando ? 'Guardando…' : 'Guardar nota'}</button>
+    </form>
+)
 }
 
 // Recortador estilo foto de perfil: el marco es la tarjeta de la tienda (4:3). Se arrastra la foto, se acerca con el

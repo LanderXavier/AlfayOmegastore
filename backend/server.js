@@ -15,7 +15,8 @@ const ORIGINS = [
   'https://alfayomegastore.com',
   'https://www.alfayomegastore.com',
   'http://localhost:5173',
-  'http://127.0.0.1:5173'
+  'http://127.0.0.1:5173',
+  'http://localhost:5174' // si 5173 está ocupado
 ];
 
 // --- Utilidades ---
@@ -39,6 +40,7 @@ function errorProducto(f, nuevo) {
   if ((nuevo || f.nombre !== undefined) && (typeof f.nombre !== 'string' || !f.nombre.trim() || f.nombre.length > 120)) return 'Falta el nombre del producto.';
   if ((nuevo || f.precio !== undefined) && !(Number(f.precio) > 0 && Number.isFinite(Number(f.precio)))) return 'El precio debe ser un número mayor que 0.';
   if ((nuevo || f.categoria !== undefined) && !CATEGORIAS.some((c) => c.id === f.categoria)) return 'Elige una categoría.';
+  if (f.stock != null && !(Number.isInteger(f.stock) && f.stock >= 0 && f.stock < 1e6)) return 'El stock debe ser un número entero desde 0, o vacío para no llevar la cuenta.';
   return null;
 }
 
@@ -152,6 +154,60 @@ function validarTienda(d) {
   return { tienda: t };
 }
 
+// --- Pedidos (ERP) y clientes (CRM) ---
+const FILE_PEDIDOS = process.env.PEDIDOS_FILE || path.join(DATA_DIR, 'pedidos.json');
+const FILE_CLIENTES = process.env.CLIENTES_FILE || path.join(DATA_DIR, 'clientes.json');
+const ESTADOS_PEDIDO = ['nuevo', 'confirmado', 'enviado', 'entregado', 'cancelado'];
+const DESCONTADO = ['confirmado', 'enviado', 'entregado']; // en estos estados el pedido ya salió del stock
+const texto = (v) => (typeof v === 'string' ? v.trim() : '');
+
+// El pedido llega del público: precios y nombres salen del catálogo, nunca del navegador.
+function armarPedido(d, productos) {
+  const c = d.cliente || {};
+  const nombre = texto(c.nombre), ciudad = texto(c.ciudad), telefono = texto(c.telefono).replace(/[\s-]/g, '');
+  if (!nombre || nombre.length > 60) return { error: 'Escribe tu nombre.' };
+  if (!/^0?9\d{8}$/.test(telefono)) return { error: 'Escribe tu WhatsApp, por ejemplo 0991234567.' };
+  if (!ciudad || ciudad.length > 120) return { error: 'Escribe la ciudad y dirección de entrega.' };
+  if (!Array.isArray(d.lineas) || !d.lineas.length || d.lineas.length > 30) return { error: 'El carrito está vacío.' };
+  const lineas = [];
+  for (const l of d.lineas) {
+    const p = productos.find((x) => x.id === l?.id);
+    if (!p || lineas.some((x) => x.id === p.id)) return { error: 'Uno de los productos ya no está en el catálogo. Recarga la página.' };
+    if (!Number.isInteger(l.cant) || l.cant < 1 || l.cant > 20) return { error: 'Revisa las cantidades del carrito.' };
+    if (!p.disponible) return { error: `${p.nombre} está agotado. Quítalo del carrito para seguir.` };
+    lineas.push({ id: p.id, nombre: p.nombre, precio: p.precio, cant: l.cant });
+  }
+  const total = Math.round(lineas.reduce((s, l) => s + l.precio * l.cant, 0) * 100) / 100;
+  return { pedido: { cliente: { nombre, telefono: '0' + telefono.slice(-9), ciudad }, lineas, total } };
+}
+
+// Mueve el stock al pasar un pedido de "no descontado" a "descontado" o al revés. stock null = sin control.
+function moverStock(productos, pedido, antes, despues) {
+  const signo = (DESCONTADO.includes(despues) ? 1 : 0) - (DESCONTADO.includes(antes) ? 1 : 0);
+  if (!signo) return false;
+  for (const l of pedido.lineas) {
+    const p = productos.find((x) => x.id === l.id);
+    if (!p || typeof p.stock !== 'number') continue;
+    p.stock = Math.max(0, p.stock - signo * l.cant);
+    p.disponible = p.stock > 0;
+  }
+  return true;
+}
+
+// Clientes: se arman desde los pedidos (por teléfono); en clientes.json solo viven las notas.
+function listaClientes() {
+  const notas = leerJSON(FILE_CLIENTES, {}), mapa = new Map();
+  for (const p of leerJSON(FILE_PEDIDOS, [])) {
+    const t = p.cliente.telefono;
+    const c = mapa.get(t) || { telefono: t, pedidos: 0, total: 0, notas: notas[t]?.notas || '' };
+    Object.assign(c, { nombre: p.cliente.nombre, ciudad: p.cliente.ciudad, ultimo: p.creado }); // datos del pedido más reciente
+    c.pedidos++;
+    if (p.estado !== 'cancelado') c.total = Math.round((c.total + p.total) * 100) / 100;
+    mapa.set(t, c);
+  }
+  return [...mapa.values()].sort((a, b) => b.ultimo.localeCompare(a.ultimo));
+}
+
 // Solo la tienda (y el dev server local) puede leer la API con la cookie del panel.
 const corsPara = (origin) => ORIGINS.includes(origin)
   ? { 'Access-Control-Allow-Origin': origin, 'Vary': 'Origin', 'Access-Control-Allow-Credentials': 'true',
@@ -161,6 +217,7 @@ const corsPara = (origin) => ORIGINS.includes(origin)
 // Máximo 10 intentos fallidos por IP cada 15 min: la clave es corta y el panel está en internet.
 const VENTANA = 15 * 60 * 1000;
 const fallos = new Map();
+const pedidosPorIp = new Map(); // máximo 10 pedidos por IP cada 15 min: el formulario es público
 const ipDe = (req) => req.headers['cf-connecting-ip'] || req.socket.remoteAddress;
 
 const json = (req, res, code, obj, extra = {}) => {
@@ -300,6 +357,21 @@ const server = http.createServer(async (req, res) => {
   if (url === '/' && method === 'GET') { res.writeHead(302, { Location: PANEL_URL }); return res.end(); }
   if (url === '/api/tienda' && method === 'GET') return json(req, res, 200, { ...TIENDA_DEFAULT, ...leerJSON(FILE_TIENDA, {}) }, cors);
 
+  if (url === '/api/pedidos' && method === 'POST') {
+    const ip = ipDe(req);
+    const v = pedidosPorIp.get(ip);
+    const g = v && Date.now() - v.desde < VENTANA ? v : { n: 0, desde: Date.now() };
+    if (g.n >= 10) return json(req, res, 429, { error: 'Demasiados pedidos seguidos. Escríbenos directo por WhatsApp.' }, cors);
+    const { pedido, error } = armarPedido(await leerCuerpo(req, 2e4), leerJSON(FILE_PRODUCTOS, PRODUCTOS_DEFAULT));
+    if (error) return json(req, res, 400, { error }, cors);
+    g.n++; pedidosPorIp.set(ip, g);
+    const pedidos = leerJSON(FILE_PEDIDOS, []);
+    const nuevo = { numero: pedidos.reduce((m, p) => Math.max(m, p.numero), 0) + 1, creado: new Date().toISOString(), estado: 'nuevo', ...pedido };
+    pedidos.push(nuevo);
+    guardarJSON(FILE_PEDIDOS, pedidos);
+    return json(req, res, 200, { numero: nuevo.numero, total: nuevo.total }, cors);
+  }
+
   // --- AUTENTICADO ---
   const yo = autorizado(req);
   if (url === '/api/sesion' && method === 'GET') return json(req, res, yo ? 200 : 401, { ok: !!yo, usuario: yo, dueno: yo === USER }, cors);
@@ -347,6 +419,34 @@ const server = http.createServer(async (req, res) => {
     return json(req, res, 200, { ok: true }, { ...cors, 'Set-Cookie': cookieSesion(crearSesion(yo), DURACION_S) });
   }
 
+  // --- PEDIDOS Y CLIENTES ---
+  // shortcut: se devuelven todos los pedidos de una vez; paginar si algún día pasan de unos miles.
+  if (url === '/api/pedidos' && method === 'GET') return json(req, res, 200, leerJSON(FILE_PEDIDOS, []).reverse(), cors);
+  if (url.startsWith('/api/pedidos/') && method === 'POST') {
+    const numero = Number(url.split('/')[3]);
+    const { estado } = await leerCuerpo(req);
+    if (!ESTADOS_PEDIDO.includes(estado)) return json(req, res, 400, { error: 'Estado de pedido inválido.' }, cors);
+    const pedidos = leerJSON(FILE_PEDIDOS, []);
+    const p = pedidos.find((x) => x.numero === numero);
+    if (!p) return json(req, res, 404, { error: 'Ese pedido no existe.' }, cors);
+    const productos = leerJSON(FILE_PRODUCTOS, PRODUCTOS_DEFAULT);
+    if (moverStock(productos, p, p.estado, estado)) guardarJSON(FILE_PRODUCTOS, productos);
+    Object.assign(p, { estado, actualizado: new Date().toISOString(), por: yo });
+    guardarJSON(FILE_PEDIDOS, pedidos);
+    return json(req, res, 200, p, cors);
+  }
+  if (url === '/api/clientes' && method === 'GET') return json(req, res, 200, listaClientes(), cors);
+  if (url.startsWith('/api/clientes/') && method === 'POST') {
+    const tel = decodeURIComponent(url.split('/')[3]);
+    const { notas } = await leerCuerpo(req);
+    if (typeof notas !== 'string' || notas.length > 1000) return json(req, res, 400, { error: 'Las notas van hasta 1000 caracteres.' }, cors);
+    if (!listaClientes().some((c) => c.telefono === tel)) return json(req, res, 404, { error: 'Ese cliente no existe.' }, cors);
+    const todas = leerJSON(FILE_CLIENTES, {});
+    todas[tel] = { notas: notas.trim() };
+    guardarJSON(FILE_CLIENTES, todas);
+    return json(req, res, 200, { telefono: tel, notas: notas.trim() }, cors);
+  }
+
   // --- PRODUCTOS (CRUD) ---
   // Cada foto se sube sola (ya recortada y comprimida en el panel) y el producto guarda la lista de nombres.
   // shortcut: una foto subida cuyo producto nunca se guarda queda huérfana en disco; limpiar si algún día pesa.
@@ -384,6 +484,7 @@ async function handleProductoCreate(fields, res, cors) {
       nombre: fields.nombre,
       precio: Number(fields.precio),
       disponible: fields.disponible === 'true' || fields.disponible === true,
+      stock: fields.stock ?? null,
       descripcion: fields.descripcion || '',
       detalles: typeof fields.detalles === 'string' ? JSON.parse(fields.detalles) : (fields.detalles || []),
       imagenes,
@@ -418,6 +519,7 @@ async function handleProductoUpdate(id, fields, res, cors) {
       nombre: fields.nombre ?? productos[idx].nombre,
       precio: fields.precio !== undefined ? Number(fields.precio) : productos[idx].precio,
       disponible: fields.disponible !== undefined ? (fields.disponible === 'true' || fields.disponible === true) : productos[idx].disponible,
+      stock: fields.stock !== undefined ? fields.stock : (productos[idx].stock ?? null),
       descripcion: fields.descripcion ?? productos[idx].descripcion,
       detalles: fields.detalles ? (typeof fields.detalles === 'string' ? JSON.parse(fields.detalles) : fields.detalles) : productos[idx].detalles,
       imagenes,

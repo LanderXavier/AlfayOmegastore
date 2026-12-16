@@ -33,11 +33,10 @@ Para probar la tienda contra un backend local: `VITE_API=http://localhost:8099 n
 ## Cómo está montado
 
 - Dominio `alfayomegastore.com` (y `www`) en Cloudflare Pages, proyecto `alfayomega-tienda`. La tienda debe seguir en línea aunque el servidor casero se apague; no la muevas al servidor.
-- Panel del dueño: `https://alfayomegastore.com/admin` (React, login propio con cookie). Secciones: productos, `/admin/datos` (contactos y textos de la tienda) y `/admin/admins` (administradores). Backend/API en `https://estado.alfayomegastore.com` (debian-lander): `GET /api/estado` y `GET /api/productos` públicos, el resto con sesión. El dueño cambia el estado y el catálogo **a mano** desde el panel.
+- Panel del dueño: `https://alfayomegastore.com/admin` (React, login propio con cookie). Menú lateral: `/admin` (pedidos), `/admin/clientes`, `/admin/productos` (con stock), `/admin/datos` (contactos y textos de la tienda) y `/admin/admins` (administradores). El carrito registra el pedido en la API y luego abre WhatsApp con el número; si la API no responde, abre WhatsApp igual. Backend/API en `https://estado.alfayomegastore.com` (debian-lander): `GET /api/estado` y `GET /api/productos` públicos, el resto con sesión. El dueño cambia el estado y el catálogo **a mano** desde el panel.
 - El servidor tiene un CPU viejo (AMD E1, sin SSE4.2): nada de dependencias nativas como `sharp`. Las fotos se convierten en el navegador del panel.
 - Si el servidor está apagado, la API da error 1033 de Cloudflare y la cabecera de la tienda simplemente no muestra estado. Es lo esperado.
 - La tienda lee el catálogo de la API y guarda el último en `localStorage`; si el servidor no responde usa ese o `productos.js`. Nunca bloquear la carga esperando al servidor.
-- Futuro: CRM en el mismo backend.
 
 ## Decisiones de diseño (pedidas por el dueño, 2026-12-14)
 

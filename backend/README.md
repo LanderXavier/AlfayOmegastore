@@ -30,6 +30,11 @@
 | `POST /api/productos` | sesión | crear (JSON; `imagenes`: hasta 5 nombres devueltos por `/api/imagenes`, la primera es la portada y se copia en `imagen`; `originales` y `encuadres` en paralelo para volver a acomodar cada foto) |
 | `POST /api/productos/<id>` | sesión | actualizar |
 | `DELETE /api/productos/<id>` | sesión | borrar producto y sus fotos (al editar, las fotos quitadas también se borran) |
+| `POST /api/pedidos` | público | `{cliente:{nombre,telefono,ciudad}, lineas:[{id,cant}]}` → `{numero,total}`. Precios del catálogo, no del navegador. Máx 10 por IP cada 15 min. |
+| `GET /api/pedidos` | sesión | todos los pedidos, el más nuevo primero |
+| `POST /api/pedidos/<numero>` | sesión | `{estado}`: nuevo, confirmado, enviado, entregado, cancelado. Pasar a confirmado/enviado/entregado descuenta `stock`; volver a nuevo o cancelado lo devuelve. En 0 el producto queda agotado. |
+| `GET /api/clientes` | sesión | clientes armados desde los pedidos (por WhatsApp), con total comprado y notas |
+| `POST /api/clientes/<telefono>` | sesión | `{notas}` (≤ 1000) |
 | `GET /api/imagen/<id>.webp\|.jpg` | público | imagen |
 | `GET /` | público | redirige a `PANEL_URL` (por defecto el panel en la tienda) |
 
@@ -51,7 +56,7 @@ El CPU del servidor (AMD E1-1500) no tiene SSE4.2, y los binarios de `sharp` mue
 | `docker-compose.yml` | `app` (`node:20-alpine`, usuario 1000, healthcheck) + `tunnel` (cloudflared). |
 | `test.sh` | Pruebas con curl: `sh test.sh` (usa una clave de prueba, no la real). |
 | `.env.example` | Variables del `.env` del servidor. |
-| `data/` | `productos.json`, `estado.json`, `tienda.json`, `usuarios.json`, `productos/` (imágenes). Ignorado por git; en el servidor es un volumen. |
+| `data/` | `productos.json` (con `stock` opcional), `pedidos.json`, `clientes.json` (notas), `estado.json`, `tienda.json`, `usuarios.json`, `productos/` (imágenes). Ignorado por git; en el servidor es un volumen. |
 
 ## Credenciales
 
@@ -64,10 +69,10 @@ Las imágenes se guardan como `<id>-<marca>.webp|jpg`, un nombre nuevo en cada s
 ## Desplegar cambios
 
 ```sh
-cd estado && sh test.sh
-scp server.js docker-compose.yml debian-lander@<ip-del-servidor>:alfayomega-estado/
-ssh debian-lander@<ip-del-servidor> 'cd ~/alfayomega-estado && docker compose up -d'
+sh backend/deploy.sh   # pruebas, respaldo completo en el servidor, sube server.js, reinicia y comprueba
 ```
+
+Usa siempre el script (corre en `sh`): en zsh, `scp server.js $H:alfayomega-estado/` falla porque `$H:a` es un modificador de zsh. Solo cambia `server.js`; `data/` y `.env` del servidor no se tocan.
 
 El túnel `alfayomega-debian-lander` ya existe (token en el `.env` del servidor); no hay que configurarlo. Copia previa al cambio de hoy: `~/alfayomega-estado.bak-20261214` en el servidor.
 
