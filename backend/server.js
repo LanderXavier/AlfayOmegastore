@@ -168,6 +168,10 @@ function armarPedido(d, productos) {
   if (!nombre || nombre.length > 60) return { error: 'Escribe tu nombre.' };
   if (!/^0?9\d{8}$/.test(telefono)) return { error: 'Escribe tu WhatsApp, por ejemplo 0991234567.' };
   if (!ciudad || ciudad.length > 120) return { error: 'Escribe la ciudad y dirección de entrega.' };
+  // El correo es de respaldo por si el WhatsApp está mal. Se pide en la tienda; aquí se acepta vacío
+  // solo para que un carrito viejo abierto en un navegador no se quede trabado.
+  const correo = texto(c.correo).toLowerCase();
+  if (correo && (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(correo) || correo.length > 100)) return { error: 'Revisa tu correo, por ejemplo ana@gmail.com.' };
   if (!Array.isArray(d.lineas) || !d.lineas.length || d.lineas.length > 30) return { error: 'El carrito está vacío.' };
   const lineas = [];
   for (const l of d.lineas) {
@@ -178,7 +182,7 @@ function armarPedido(d, productos) {
     lineas.push({ id: p.id, nombre: p.nombre, precio: p.precio, cant: l.cant });
   }
   const total = Math.round(lineas.reduce((s, l) => s + l.precio * l.cant, 0) * 100) / 100;
-  return { pedido: { cliente: { nombre, telefono: '0' + telefono.slice(-9), ciudad }, lineas, total } };
+  return { pedido: { cliente: { nombre, telefono: '0' + telefono.slice(-9), correo, ciudad }, lineas, total } };
 }
 
 // Mueve el stock al pasar un pedido de "no descontado" a "descontado" o al revés. stock null = sin control.
@@ -200,7 +204,7 @@ function listaClientes() {
   for (const p of leerJSON(FILE_PEDIDOS, [])) {
     const t = p.cliente.telefono;
     const c = mapa.get(t) || { telefono: t, pedidos: 0, total: 0, notas: notas[t]?.notas || '' };
-    Object.assign(c, { nombre: p.cliente.nombre, ciudad: p.cliente.ciudad, ultimo: p.creado }); // datos del pedido más reciente
+    Object.assign(c, { nombre: p.cliente.nombre, ciudad: p.cliente.ciudad, correo: p.cliente.correo || c.correo || '', ultimo: p.creado }); // datos del pedido más reciente
     c.pedidos++;
     if (p.estado !== 'cancelado') c.total = Math.round((c.total + p.total) * 100) / 100;
     mapa.set(t, c);

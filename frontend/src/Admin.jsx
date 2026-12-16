@@ -825,6 +825,7 @@ function Pedidos({ conSesion, avisar, onStock }) {
                   <details className="fila__detalle">
                     <summary>{p.lineas.reduce((s, l) => s + l.cant, 0)} {p.lineas.length === 1 && p.lineas[0].cant === 1 ? 'producto' : 'productos'}</summary>
                     <ul>{p.lineas.map((l) => <li key={l.id}>{l.cant} × {l.nombre} · {precio(l.precio * l.cant)}</li>)}</ul>
+                    {p.cliente.correo && <p className="fila__meta"><a href={`mailto:${p.cliente.correo}`}>{p.cliente.correo}</a></p>}
                     {p.por && <p className="fila__meta">Último cambio de {p.por}, {fecha(p.actualizado)}</p>}
                   </details>
                 </div>
@@ -850,7 +851,7 @@ function Clientes({ conSesion, avisar }) {
   const [lista, setLista, error, cargar] = useLista('/api/clientes', conSesion)
   const [busqueda, setBusqueda] = useState('')
   const q = busqueda.trim().toLowerCase()
-  const visibles = (lista || []).filter((c) => !q || `${c.nombre} ${c.telefono} ${c.ciudad}`.toLowerCase().includes(q))
+  const visibles = (lista || []).filter((c) => !q || `${c.nombre} ${c.telefono} ${c.correo} ${c.ciudad}`.toLowerCase().includes(q))
 
   const guardarNota = async (c, notas) => {
     try {
@@ -886,7 +887,7 @@ function Clientes({ conSesion, avisar }) {
                     <b className="cliente__total">{precio(c.total)}</b>
                   </summary>
                   <div className="cliente__mas">
-                    <p className="fila__meta">{c.ciudad} · {c.pedidos} {c.pedidos === 1 ? 'pedido' : 'pedidos'} · último {fecha(c.ultimo)}</p>
+                    <p className="fila__meta">{c.ciudad} · {c.pedidos} {c.pedidos === 1 ? 'pedido' : 'pedidos'} · último {fecha(c.ultimo)}{c.correo && <> · <a href={`mailto:${c.correo}`}>{c.correo}</a></>}</p>
                     <a className="btn btn--line btn--sm" href={waCliente(c.telefono)} target="_blank" rel="noopener"><Icon name="chat" size={18} /> {c.telefono}</a>
                     <NotaCliente cliente={c} onGuardar={guardarNota} />
                   </div>

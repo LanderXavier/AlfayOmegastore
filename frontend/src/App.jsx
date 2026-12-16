@@ -61,7 +61,7 @@ function useRuta() {
 function Estado({ estado }) {
   return (
     <span className={`estado estado--${estado}`} role="status" aria-live="polite">
-      {TEXTO_ESTADO[estado] && <><span className="estado__dot" aria-hidden="true" />{TEXTO_ESTADO[estado]}</>}
+      {TEXTO_ESTADO[estado] && <><span className="estado__dot" aria-hidden="true" /><span>{TEXTO_ESTADO[estado].replace(' ahora', '')}<span className="estado__ahora"> ahora</span></span></>}
     </span>
   )
 }
@@ -216,6 +216,7 @@ function Carrito({ abierto, cerrar, carrito, estado }) {
   const [nombre, setNombre] = useState('')
   const [ciudad, setCiudad] = useState('')
   const [telefono, setTelefono] = useState('')
+  const [correo, setCorreo] = useState('')
   const [error, setError] = useState('')
   const [enviando, setEnviando] = useState(false)
 
@@ -232,13 +233,14 @@ function Carrito({ abierto, cerrar, carrito, estado }) {
     setError('')
     if (!nombre.trim() || !ciudad.trim()) return setError('Escribe tu nombre y la ciudad de entrega.')
     if (!/^0?9\d{8}$/.test(telefono.replace(/[\s-]/g, ''))) return setError('Escribe tu WhatsApp, por ejemplo 0991234567.')
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(correo.trim())) return setError('Escribe tu correo, por ejemplo ana@gmail.com.')
     const ventana = window.open('', '_blank') // se abre ya: después de esperar al servidor el navegador la bloquearía
     setEnviando(true)
     let numero = null
     try {
       const r = await fetch(`${API}/api/pedidos`, {
         method: 'POST', headers: { 'Content-Type': 'application/json' }, signal: AbortSignal.timeout(6000),
-        body: JSON.stringify({ cliente: { nombre, telefono, ciudad }, lineas: carrito.lineas.map(({ p, cant }) => ({ id: p.id, cant })) }),
+        body: JSON.stringify({ cliente: { nombre, telefono, correo, ciudad }, lineas: carrito.lineas.map(({ p, cant }) => ({ id: p.id, cant })) }),
       })
       const d = await r.json().catch(() => ({}))
       if (r.status === 400) { ventana?.close(); setEnviando(false); return setError(d.error) } // dato mal o producto agotado: se corrige aquí
@@ -291,14 +293,17 @@ function Carrito({ abierto, cerrar, carrito, estado }) {
             <label className="campo"><span className="campo__t">Tu WhatsApp</span>
               <input value={telefono} onChange={(e) => setTelefono(e.target.value)} type="tel" inputMode="tel" autoComplete="tel-national" placeholder="0991234567" maxLength={14} required />
             </label>
+            <label className="campo"><span className="campo__t">Tu correo <span>(por si no te encontramos por WhatsApp)</span></span>
+              <input value={correo} onChange={(e) => setCorreo(e.target.value)} type="email" inputMode="email" autoComplete="email" placeholder="ana@gmail.com" maxLength={100} required />
+            </label>
             <label className="campo"><span className="campo__t">Ciudad y dirección de entrega</span>
               <input value={ciudad} onChange={(e) => setCiudad(e.target.value)} placeholder="Ej.: Cuenca, Av. Solano y 12 de Abril" maxLength={120} autoComplete="street-address" required />
             </label>
             {estado === 'cerrada' && <p className="aviso">Ahora estamos cerrados. Envía tu pedido igual y te respondemos apenas abramos.</p>}
             {error && <p className="aviso" role="alert">{error}</p>}
-            <button className="btn btn--full" disabled={enviando}><Icon name="chat" /> {enviando ? 'Enviando…' : 'Enviar pedido por WhatsApp'}</button>
+            <button className="btn btn--full" disabled={enviando}><Icon name="chat" /> {enviando ? 'Enviando…' : 'Hacer pedido por WhatsApp'}</button>
             </form>
-            <p className="nota">Te confirmamos por WhatsApp el precio final, el envío por Servientrega u otro courier y el tiempo de entrega.</p>
+            <p className="nota">Se abre WhatsApp con tu pedido listo: solo dale enviar. Te confirmamos ahí el precio final, el envío por Servientrega u otro courier y el tiempo de entrega.</p>
           </div>
         </>
       )}
@@ -355,6 +360,10 @@ function Tienda({ ruta }) {
             <img src="/logo-horizontal-negativo.svg" alt="" width="150" height="50" />
           </a>
           <Estado estado={estado} />
+          {/* El cliente escribe primero: así la conversación la abre él (y el futuro bot puede responder sin costo extra). */}
+          <a className="wa-top" href={waLink('¡Hola! ')} target="_blank" rel="noopener" aria-label="Escribir por WhatsApp">
+            <Icon name="chat" size={20} /><span>WhatsApp</span>
+          </a>
           <button className="carro-btn" onClick={() => setAbierto(true)} aria-label={`Abrir carrito, ${carrito.cantidad} productos`}>
             <Icon name="cart" />
             {carrito.cantidad > 0 && <span className="carro-btn__n">{carrito.cantidad}</span>}
