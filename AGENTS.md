@@ -45,7 +45,7 @@ Para probar la tienda contra un backend local: `VITE_API=http://localhost:8099 n
 - Evitar el aspecto "hecho por IA": sin tarjetas de relleno, sin elevación con sombra al pasar el mouse, sin etiquetas en mayúsculas espaciadas, sin caja dentro de caja, sin rayas (—) en los textos, sin cifras ni testimonios inventados.
 - Colores: naranja `#FF5A1F` como relleno (texto carbón encima), carbón `#0D0D0F`, Manrope. Nunca azul + rojo juntos.
 - Hero: titular a la izquierda y texto a la derecha en escritorio; apilado en móvil.
-- Panel: mismo estilo que la tienda. Estado arriba con una sola acción grande; productos en filas (no tarjetas) con interruptor de disponible; editar en cajón lateral; eliminar con confirmación en línea (sin `confirm()`).
+- Panel (2026-12-16): mismo estilo que la tienda, se usa como app. Abrir/cerrar la tienda es un interruptor en la cabecera. En PC, menú lateral (Pedidos, Clientes, Productos y aparte Ajustes); en celular, barra fija abajo con Pedidos, Clientes, Productos y Más (ajustes, ver tienda, salir). Productos en filas (no tarjetas) con interruptor de disponible; editar en cajón lateral; eliminar con confirmación en línea (sin `confirm()`).
 
 ## Pendiente
 

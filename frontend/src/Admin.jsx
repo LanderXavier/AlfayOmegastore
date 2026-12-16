@@ -162,7 +162,13 @@ function Login({ aviso, onEntrar }) {
   )
 }
 
-const SECCIONES = [['pedidos', 'Pedidos', 'cart'], ['clientes', 'Clientes', 'users'], ['productos', 'Productos', 'box'], ['datos', 'Datos de la tienda', 'store'], ['admins', 'Administradores', 'key']]
+// Lo del día a día va en la barra de abajo (celular) y arriba del menú lateral (PC); los ajustes, aparte.
+const PRINCIPALES = [['pedidos', 'Pedidos', 'cart'], ['clientes', 'Clientes', 'users'], ['productos', 'Productos', 'box']]
+const AJUSTES = [['datos', 'Datos de la tienda', 'store'], ['admins', 'Administradores', 'key']]
+const hrefDe = (id) => (id === 'pedidos' ? '/admin' : `/admin/${id}`)
+const Enlace = ({ id, nombre, icono, seccion }) => (
+  <a href={hrefDe(id)} aria-current={seccion === id ? 'page' : undefined}><Icon name={icono} size={20} /><span>{nombre}</span></a>
+)
 
 function Panel({ seccion, yo, onSalir, onVencida }) {
   const [productos, setProductos] = useState(null) // null = cargando
@@ -232,25 +238,23 @@ function Panel({ seccion, yo, onSalir, onVencida }) {
           <a href="/" className="top__logo" aria-label="Alfa y Omega, Tienda Tecnológica, ver la tienda">
             <img src="/logo-horizontal-negativo.svg" alt="" width="150" height="50" />
           </a>
-          <span className="top__yo">{yo?.usuario}</span>
-          <a className="top__link" href="/">Ver tienda</a>
-          <button className="btn btn--ghost btn--sm" onClick={onSalir}><Icon name="out" size={18} /> Salir</button>
+          <EstadoTienda estado={estado} onCambiar={cambiarEstado} />
+          <span className="top__yo solo-pc">{yo?.usuario}</span>
+          <a className="top__link solo-pc" href="/">Ver tienda</a>
+          <button className="btn btn--ghost btn--sm solo-pc" onClick={onSalir}><Icon name="out" size={18} /> Salir</button>
         </div>
       </header>
 
-      <EstadoTienda estado={estado} onCambiar={cambiarEstado} />
-
       <div className="adm-cuerpo">
       <nav className="adm-menu" aria-label="Secciones del panel">
-        {SECCIONES.map(([id, nombre, icono]) => (
-          <a key={id} href={id === 'pedidos' ? '/admin' : `/admin/${id}`} aria-current={seccion === id ? 'page' : undefined}>
-            <Icon name={icono} size={18} /> {nombre}
-          </a>
-        ))}
+        {PRINCIPALES.map(([id, nombre, icono]) => <Enlace key={id} id={id} nombre={nombre} icono={icono} seccion={seccion} />)}
+        <p className="adm-menu__grupo">Ajustes</p>
+        {AJUSTES.map(([id, nombre, icono]) => <Enlace key={id} id={id} nombre={nombre} icono={icono} seccion={seccion} />)}
       </nav>
 
       <main className="adm-main">
-        {seccion === 'datos' ? <DatosTienda conSesion={conSesion} avisar={avisar} />
+        {seccion === 'mas' ? <Mas yo={yo} onSalir={onSalir} />
+          : seccion === 'datos' ? <DatosTienda conSesion={conSesion} avisar={avisar} />
           : seccion === 'admins' ? <Admins yo={yo} conSesion={conSesion} avisar={avisar} />
           : seccion === 'pedidos' ? <Pedidos conSesion={conSesion} avisar={avisar} onStock={cargar} />
           : seccion === 'clientes' ? <Clientes conSesion={conSesion} avisar={avisar} />
@@ -315,6 +319,12 @@ function Panel({ seccion, yo, onSalir, onVencida }) {
       </main>
       </div>
 
+      {/* Celular: barra de app abajo, al alcance del pulgar. "Más" lleva a los ajustes y a salir. */}
+      <nav className="adm-barra" aria-label="Secciones del panel">
+        {PRINCIPALES.map(([id, nombre, icono]) => <Enlace key={id} id={id} nombre={nombre} icono={icono} seccion={seccion} />)}
+        <Enlace id="mas" nombre="Más" icono="mas" seccion={['mas', ...AJUSTES.map(([id]) => id)].includes(seccion) ? 'mas' : seccion} />
+      </nav>
+
       {editando && (
         <Editor
           key={editando.id || 'nuevo'}
@@ -344,28 +354,29 @@ function Panel({ seccion, yo, onSalir, onVencida }) {
 function EstadoTienda({ estado, onCambiar }) {
   const [cambiando, setCambiando] = useState(false)
   const cambiar = async () => { setCambiando(true); await onCambiar(); setCambiando(false) }
-
-  if (!estado) return (
-    <section className="adm-estado" aria-busy={estado === null}>
-      <div className="wrap">
-        <h1>{estado === null ? 'Consultando la tienda…' : 'No pudimos leer si la tienda está abierta.'}</h1>
-      </div>
-    </section>
-  )
+  if (!estado) return <span className="adm-estado adm-estado--nada" aria-busy={estado === null}>{estado === null ? 'Consultando…' : 'Sin conexión'}</span>
   return (
-    <section className={`adm-estado${estado.abierta ? ' adm-estado--abierta' : ''}`}>
-      <div className="wrap adm-estado__grid">
-        <div>
-          <h1><span className="estado__dot" aria-hidden="true" />{estado.abierta ? 'La tienda está abierta' : 'La tienda está cerrada'}</h1>
-          <p>
-            {estado.abierta ? 'En la web sale «Abierto ahora».' : 'En la web sale «Cerrado ahora» y el carrito avisa que respondes al abrir.'}
-            {estado.actualizado && <> Último cambio: {cuando(estado.actualizado)}</>}
-          </p>
-        </div>
-        <button className={`btn${estado.abierta ? ' btn--ghost' : ''}`} onClick={cambiar} disabled={cambiando}>
-          {cambiando ? 'Guardando…' : estado.abierta ? 'Cerrar la tienda' : 'Abrir la tienda'}
-        </button>
-      </div>
+    <label className={`switch adm-estado${estado.abierta ? ' adm-estado--abierta' : ''}`}
+      title={estado.actualizado ? `Último cambio: ${cuando(estado.actualizado)}` : undefined}>
+      <span className="adm-estado__txt">{cambiando ? 'Guardando…' : estado.abierta ? 'Tienda abierta' : 'Tienda cerrada'}</span>
+      <input type="checkbox" role="switch" checked={estado.abierta} onChange={cambiar} disabled={cambiando}
+        aria-label="Tienda abierta: en la web sale «Abierto ahora»" />
+    </label>
+  )
+}
+
+function Mas({ yo, onSalir }) {
+  return (
+    <section aria-labelledby="t-mas" className="mas">
+      <h2 id="t-mas">Más</h2>
+      <p className="adm-resumen">Entraste como <b>{yo?.usuario}</b>.</p>
+      <ul className="mas__lista">
+        {AJUSTES.map(([id, nombre, icono]) => (
+          <li key={id}><a href={hrefDe(id)}><Icon name={icono} size={20} /> {nombre}</a></li>
+        ))}
+        <li><a href="/"><Icon name="back" size={20} /> Ver la tienda</a></li>
+        <li><button onClick={onSalir}><Icon name="out" size={20} /> Salir</button></li>
+      </ul>
     </section>
   )
 }

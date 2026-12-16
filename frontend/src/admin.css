@@ -42,14 +42,15 @@
 .top__link:hover { color: var(--blanco); }
 .top .btn--sm { min-height: 44px; }
 
-/* El estado es lo que más se toca: va arriba, grande, con una sola acción. */
-.adm-estado { background: var(--carbon); color: var(--blanco); padding-block: 28px 36px; border-top: 1px solid var(--carbon-3); }
-.adm-estado__grid { display: flex; align-items: center; justify-content: space-between; gap: 20px 32px; flex-wrap: wrap; }
-.adm-estado h1 { display: flex; align-items: center; gap: 14px; font-size: clamp(1.7rem, 4.4vw, 2.6rem); }
-.adm-estado .estado__dot { width: 14px; height: 14px; background: var(--gris-texto); }
-.adm-estado--abierta .estado__dot { background: var(--verde); }
-.adm-estado p { margin-top: 10px; max-width: 60ch; color: var(--sobre-oscuro); }
-.adm-estado .btn { flex: none; }
+/* Abrir o cerrar la tienda: un interruptor en la cabecera, siempre a la vista. */
+.adm-estado { flex: none; gap: 12px; color: var(--sobre-oscuro); }
+.adm-estado--abierta { color: #6EE7A0; }
+.adm-estado__txt { font-weight: 700; font-size: .95rem; white-space: nowrap; }
+.switch.adm-estado input { background: #4A4A50; }
+.switch.adm-estado:hover input:not(:checked) { background: #5A5A62; }
+.switch.adm-estado input:checked { background: var(--verde); }
+.adm-estado input:disabled { opacity: .6; cursor: wait; }
+.adm-estado--nada { font-size: .9rem; font-weight: 600; }
 
 .adm-main { padding-block: 36px 96px; min-width: 0; }
 .adm-cabeza { display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap; }
@@ -132,11 +133,10 @@
 .foto-campo__vista img { width: 100%; height: 100%; object-fit: cover; }
 
 .toast--error { background: #B42318; }
-.adm .toast { top: auto; bottom: 24px; } /* abajo: arriba tapaba el estado de la tienda */
+.adm .toast { top: auto; bottom: 24px; } /* abajo, como en una app */
 
 @media (max-width: 680px) {
   .top__link { display: none; }
-  .adm-estado .btn { width: 100%; }
   .fila { grid-template-columns: 56px 1fr auto; gap: 4px 14px; }
   .fila__foto { width: 56px; height: 56px; grid-row: span 2; }
   .switch:not(.switch--campo) { grid-column: 2; grid-row: 2; }
@@ -221,13 +221,6 @@
 }
 @media (max-width: 900px) {
   .adm-cuerpo { grid-template-columns: minmax(0, 1fr); padding-inline: 0; }
-  .adm-menu {
-    top: 64px; z-index: 40; display: flex; gap: 0; padding: 0 var(--pad); overflow-x: auto; scrollbar-width: none;
-    background: var(--blanco); border-bottom: 1px solid var(--linea);
-  }
-  .adm-menu a { flex: none; min-height: 52px; padding: 0 12px; border-left: 0; border-bottom: 3px solid transparent; border-radius: 0; background: none !important; }
-  .adm-menu a[aria-current="page"] { border-bottom-color: var(--naranja); }
-  .adm-menu svg { display: none; }
   .adm-main { padding-inline: var(--pad); }
   .fila--pedido { grid-template-columns: minmax(0, 1fr); }
   .fila--pedido > .btn { justify-self: start; }
@@ -242,9 +235,6 @@
   .editor__pie { padding-bottom: calc(12px + env(safe-area-inset-bottom)); }
   .editor__guardar { flex: 1; }
   .editor .borrar { width: 100%; }
-  .adm-estado { padding-block: 18px 20px; }
-  .adm-estado h1 { font-size: 1.45rem; gap: 10px; }
-  .adm-estado p { font-size: .9rem; margin-top: 6px; }
   .adm-main { padding-block: 24px 72px; }
 }
 
@@ -293,3 +283,49 @@
 }
 .fotos__acciones { display: flex; flex-wrap: wrap; align-items: center; gap: 0 14px; }
 .fotos__accion:disabled { opacity: .45; cursor: not-allowed; }
+
+/* Menú lateral (PC): ajustes separados de lo diario. */
+.adm-menu__grupo { margin: 20px 0 6px; padding-left: 17px; color: var(--gris-texto); font-size: .86rem; font-weight: 700; }
+.adm-barra { display: none; }
+
+/* "Más": lista grande y fácil de tocar. */
+.mas h2 { font-size: 2rem; }
+.mas__lista { margin-top: 20px; border-top: 1px solid var(--linea); }
+.mas__lista a, .mas__lista button {
+  display: flex; align-items: center; gap: 14px; width: 100%; min-height: 60px; padding: 0 4px;
+  border: 0; border-bottom: 1px solid var(--linea); background: none; color: var(--carbon);
+  font: 700 1.02rem 'Manrope', sans-serif; text-decoration: none; cursor: pointer; text-align: left;
+}
+.mas__lista a:hover, .mas__lista button:hover { background: var(--gris); }
+.mas__lista li:last-child button { color: #B42318; }
+
+/* Celular: el panel se usa como una app. Menú lateral fuera, barra fija abajo. */
+@media (max-width: 900px) {
+  .adm-menu { display: none; }
+  .solo-pc { display: none !important; }
+  .adm-main { padding-bottom: calc(96px + env(safe-area-inset-bottom)); }
+  .adm-barra {
+    position: fixed; inset: auto 0 0; z-index: 60; display: grid; grid-template-columns: repeat(4, 1fr);
+    padding-bottom: env(safe-area-inset-bottom); background: var(--blanco); border-top: 1px solid var(--linea);
+  }
+  .adm-barra a {
+    display: grid; justify-items: center; align-content: center; gap: 4px; min-height: 64px;
+    color: var(--gris-texto); font-size: .76rem; font-weight: 700; text-decoration: none; position: relative;
+  }
+  .adm-barra a[aria-current="page"] { color: var(--carbon); }
+  .adm-barra a[aria-current="page"]::before { content: ''; position: absolute; top: 0; left: 28%; right: 28%; height: 3px; background: var(--naranja); }
+  .adm-barra a:focus-visible { outline: 3px solid var(--naranja); outline-offset: -3px; }
+  .adm .toast { bottom: calc(80px + env(safe-area-inset-bottom)); }
+  .adm-cabeza h2, .mas h2 { font-size: 1.6rem; }
+  .adm-cabeza .btn { min-height: 44px; padding: 0 16px; font-size: .92rem; }
+  .adm-filtros { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; margin-inline: calc(var(--pad) * -1); padding-inline: var(--pad); }
+  .adm-filtros button { flex: none; }
+  .fila--pedido { grid-template-columns: auto minmax(0, 1fr); }
+  .fila--pedido .fila__info { grid-column: 1 / -1; }
+  .fila__estado select { min-width: 0; width: 100%; height: 44px; }
+  .fila--pedido > .btn { min-height: 44px; }
+}
+@media (max-width: 400px) {
+  .adm .top__logo img { width: 100px; }
+  .adm-estado__txt { font-size: .85rem; }
+}

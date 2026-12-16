@@ -19,6 +19,7 @@ const P = {
   users: <><circle cx="9" cy="8" r="3.5" /><path d="M2.5 20a6.5 6.5 0 0 1 13 0M16 4.5a3.5 3.5 0 0 1 0 7M18 14a6.5 6.5 0 0 1 3.5 6" /></>,
   store: <path d="M4 10v10h16V10M3 4h18l-1 6H4L3 4Zm6 16v-5h6v5" />,
   key: <><circle cx="8" cy="15" r="4" /><path d="m11 12 9-9m-4 4 3 3" /></>,
+  mas: <><circle cx="5" cy="12" r="1.6" /><circle cx="12" cy="12" r="1.6" /><circle cx="19" cy="12" r="1.6" /></>,
   out: <path d="M9 4H5v16h4m5-12 4 4-4 4m4-4H9" />,
 }
 
