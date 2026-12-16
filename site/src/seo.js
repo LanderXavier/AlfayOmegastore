@@ -41,6 +41,9 @@ export const tiendaLd = (descripcion) => ({
   currenciesAccepted: 'USD',
 })
 
+// La marca sale de una línea "Marca: X" en los detalles del producto.
+const marca = (p) => p.detalles.map((d) => d.match(/marca:\s*(.+)/i)?.[1].trim()).find(Boolean)
+
 export const productoLd = (p, imagen) => ({
   '@context': 'https://schema.org',
   '@type': 'Product',
@@ -48,7 +51,7 @@ export const productoLd = (p, imagen) => ({
   description: p.descripcion || p.detalles.join('. '),
   ...(imagen && { image: imagen }),
   category: p.categoria,
-  brand: { '@type': 'Brand', name: 'Alfa y Omega' },
+  ...(marca(p) && { brand: { '@type': 'Brand', name: marca(p) } }),
   offers: {
     '@type': 'Offer',
     url: `${SITIO}/p/${encodeURIComponent(p.id)}`,
@@ -58,5 +61,14 @@ export const productoLd = (p, imagen) => ({
     itemCondition: 'https://schema.org/NewCondition',
     areaServed: 'EC',
     seller: { '@type': 'Organization', name: 'Alfa y Omega' },
+    // Política del dueño: 7 días, el cliente paga el envío de vuelta. Debe coincidir con el pie de la tienda.
+    hasMerchantReturnPolicy: {
+      '@type': 'MerchantReturnPolicy',
+      applicableCountry: 'EC',
+      returnPolicyCategory: 'https://schema.org/MerchantReturnFiniteReturnWindow',
+      merchantReturnDays: 7,
+      returnMethod: 'https://schema.org/ReturnByMail',
+      returnFees: 'https://schema.org/ReturnFeesCustomerResponsibility',
+    },
   },
 })

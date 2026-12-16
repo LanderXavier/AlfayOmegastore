@@ -305,7 +305,7 @@ function Tienda({ ruta }) {
     if (producto) {
       const imagen = producto.imagen && new URL(producto.imagen, window.location.href).href
       ponerSeo({
-        titulo: `${producto.nombre} · ${precio(producto.precio)} · Alfa y Omega`,
+        titulo: `${producto.nombre} en Quito · ${precio(producto.precio)} · Alfa y Omega`,
         descripcion: `${producto.descripcion || producto.detalles.join(', ')} Envíos a todo Ecuador desde Quito.`.slice(0, 160),
         ruta: `/p/${encodeURIComponent(producto.id)}`, imagen, datos: productoLd(producto, imagen),
       })
@@ -373,7 +373,7 @@ function Tienda({ ruta }) {
           </div>
           <div className="cierre__pie">
             <img src="/logo-horizontal-negativo.svg" alt="Alfa y Omega, Tienda Tecnológica" width="150" height="50" loading="lazy" />
-            <p>Envíos a todo Ecuador por Servientrega u otro courier · © {new Date().getFullYear()} Alfa y Omega</p>
+            <p>Envíos a todo Ecuador por Servientrega u otro courier · Devoluciones hasta 7 días después de recibir; el envío de vuelta lo paga el cliente · © {new Date().getFullYear()} Alfa y Omega</p>
           </div>
         </div>
       </footer>
