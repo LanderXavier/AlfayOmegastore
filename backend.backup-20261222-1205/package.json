@@ -1,0 +1,11 @@
+{
+  "name": "alfayomega-backend",
+  "version": "1.0.0",
+  "description": "Backend + panel Alfa y Omega (sin dependencias)",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js",
+    "dev": "node --watch server.js",
+    "test": "sh test.sh"
+  }
+}

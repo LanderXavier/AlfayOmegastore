@@ -1,0 +1,35 @@
+services:
+  app:
+    image: node:20-alpine
+    user: "1000:1000" # dueño de ./data en el servidor; sin root
+    working_dir: /app
+    command: sh -c "node migrate.js && node server.js"
+    volumes:
+      - ./server.js:/app/server.js:ro
+      - ./migrate.js:/app/migrate.js:ro
+      - ./package.json:/app/package.json:ro
+      - ./data:/data
+    environment:
+      ADMIN_USER: ${ADMIN_USER:-Lander}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD}
+      DATA_DIR: /data
+      DB_FILE: /data/alfayomega.db
+      PORT: 8080
+    restart: unless-stopped
+    # Healthcheck para que el tunnel sepa cuándo está listo
+    healthcheck:
+      test: ["CMD", "wget", "-q", "--spider", "http://localhost:8080/api/estado"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 15s
+
+  tunnel:
+    image: cloudflare/cloudflared:latest
+    command: tunnel --no-autoupdate run
+    environment:
+      TUNNEL_TOKEN: ${TUNNEL_TOKEN}
+    depends_on:
+      app:
+        condition: service_healthy
+    restart: unless-stopped

@@ -1,0 +1,15 @@
+{
+  "name": "alfayomega-backend",
+  "version": "1.0.0",
+  "description": "Backend + panel Alfa y Omega (con SQLite via sql.js)",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js",
+    "dev": "node --watch server.js",
+    "test": "sh test.sh",
+    "migrate": "node migrate.js"
+  },
+  "dependencies": {
+    "sql.js": "^1.12.0"
+  }
+}
