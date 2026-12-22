@@ -124,7 +124,7 @@ function Catalogo({ productos, onAgregar }) {
           <label className="buscar">
             <Icon name="search" size={20} />
             <span className="buscar__t">Buscar</span>
-            <input type="search" placeholder="celulares, cargadores, audífonos…" value={busqueda}
+            <input type="search" placeholder="cargadores, cables, MagSafe…" value={busqueda}
               onChange={(e) => setBusqueda(e.target.value)} />
           </label>
           <label className="orden">
@@ -345,7 +345,7 @@ function Tienda({ ruta }) {
         ruta: `/p/${encodeURIComponent(producto.id)}`, imagen, datos: imagen && productoLd(producto, imagen), // Google exige foto en la ficha de producto: sin foto, sin ficha
       })
     } else {
-      const descripcion = 'Tienda tecnológica en Quito: celulares, accesorios, audio y equipos para casa y oficina. Envíos a todo Ecuador y te decimos si de verdad lo necesitas.'
+      const descripcion = 'Tienda tecnológica en Quito: cargadores para laptop y MacBook, cables USB-C y accesorios de carga. Envíos a todo Ecuador y te decimos si de verdad lo necesitas.'
       ponerSeo({ titulo: 'Alfa y Omega · Tienda Tecnológica en Quito · Envíos a todo Ecuador', descripcion, ruta: '/', datos: tiendaLd(descripcion) })
     }
   }, [producto])

@@ -53,7 +53,7 @@ curl -sf $BASE/api/productos | grep -q '"productos"' && echo "  ✓ Catálogo ca
 echo "→ Probando POST /api/productos (crear con auth)..."
 NUEVO=$(auth -X POST $BASE/api/productos \
   -H 'Content-Type: application/json' \
-  -d '{"id":"test-1","categoria":"celulares","nombre":"Test Phone","precio":199,"disponible":true,"descripcion":"Test","detalles":["6 GB RAM","128 GB"]}')
+  -d '{"id":"test-1","categoria":"cargadores","nombre":"Test Phone","precio":199,"disponible":true,"descripcion":"Test","detalles":["6 GB RAM","128 GB"]}')
 echo "$NUEVO" | grep -q '"id":"test-1"' && echo "  ✓ Producto creado" || { echo "  ✗ Falló creando"; kill $P; exit 1; }
 
 echo "→ Probando GET /api/productos/test-1..."
@@ -83,7 +83,7 @@ sube $D/test.png | grep -q '"error"' && echo "  ✓ PNG rechazado" || { echo "  
 [ "$(curl -s -o /dev/null -w '%{http_code}' -H "Content-Type: application/octet-stream" --data-binary "@$D/test.webp" $BASE/api/imagenes)" = 401 ] && echo "  ✓ subir foto pide sesión" || { echo "  ✗ subida sin sesión"; kill $P; exit 1; }
 W1=$(sube $D/test.webp | grep -o 'foto-[a-z0-9]*\.webp'); W2=$(sube $D/test.webp | grep -o 'foto-[a-z0-9]*\.webp')
 [ "$W1" != "$W2" ] || { echo "  ✗ nombres repetidos"; kill $P; exit 1; }
-NUEVO_IMG=$(auth -H 'Content-Type: application/json' -d "{\"id\":\"test-img\",\"categoria\":\"celulares\",\"nombre\":\"Con Foto\",\"precio\":99,\"disponible\":true,\"detalles\":[\"Test\"],\"imagenes\":[\"$W1\",\"$W2\",\"$JPG\"]}" $BASE/api/productos)
+NUEVO_IMG=$(auth -H 'Content-Type: application/json' -d "{\"id\":\"test-img\",\"categoria\":\"cargadores\",\"nombre\":\"Con Foto\",\"precio\":99,\"disponible\":true,\"detalles\":[\"Test\"],\"imagenes\":[\"$W1\",\"$W2\",\"$JPG\"]}" $BASE/api/productos)
 echo "$NUEVO_IMG" | grep -q "\"imagenes\":\[\"$W1\",\"$W2\",\"$JPG\"\]" && echo "$NUEVO_IMG" | grep -q "\"imagen\":\"$W1\"" && echo "  ✓ producto con 3 fotos, la primera es la portada" || { echo "  ✗ varias fotos"; echo "$NUEVO_IMG"; kill $P; exit 1; }
 [ "$(curl -s -o /dev/null -w '%{http_code}' -b $J -H 'Content-Type: application/json' -d '{"imagenes":["a.webp","b.webp","c.webp","d.webp","e.webp","f.webp"]}' $BASE/api/productos/test-img)" = 400 ] && echo "  ✓ más de 5 fotos rechazado" || { echo "  ✗ más de 5"; kill $P; exit 1; }
 [ "$(curl -s -o /dev/null -w '%{http_code}' -b $J -H 'Content-Type: application/json' -d '{"imagenes":["no-existe.webp"]}' $BASE/api/productos/test-img)" = 400 ] && echo "  ✓ foto que no se subió rechazada" || { echo "  ✗ foto inexistente"; kill $P; exit 1; }
@@ -100,7 +100,7 @@ auth -H 'Content-Type: application/json' -d "{\"imagenes\":[\"$W2\"],\"originale
 
 # Nombres de archivo e ids raros se rechazan
 [ "$(curl -s -o /dev/null -w '%{http_code}' --path-as-is $BASE/api/imagen/..)" = 404 ] && echo "  ✓ /api/imagen/.. rechazado" || { echo "  ✗ imagen sin validar"; kill $P; exit 1; }
-[ "$(curl -s -o /dev/null -w '%{http_code}' -b $J -H 'Content-Type: application/json' -d '{"id":"../x","nombre":"x","precio":1,"categoria":"audio"}' $BASE/api/productos)" = 400 ] && echo "  ✓ id con ../ rechazado" || { echo "  ✗ id sin validar"; kill $P; exit 1; }
+[ "$(curl -s -o /dev/null -w '%{http_code}' -b $J -H 'Content-Type: application/json' -d '{"id":"../x","nombre":"x","precio":1,"categoria":"cargadores"}' $BASE/api/productos)" = 400 ] && echo "  ✓ id con ../ rechazado" || { echo "  ✗ id sin validar"; kill $P; exit 1; }
 
 # Limpiar test-img: eliminar el producto borra sus fotos
 auth -X DELETE $BASE/api/productos/test-img >/dev/null
@@ -129,8 +129,8 @@ auth -X DELETE $BASE/api/admins/ana >/dev/null && [ "$(curl -s -o /dev/null -w '
 
 echo "→ Probando pedidos, stock y clientes..."
 falla() { echo "  ✗ $1"; kill $P; exit 1; }
-auth -X POST $BASE/api/productos -H 'Content-Type: application/json' -d '{"id":"st-1","categoria":"audio","nombre":"Parlante","precio":10,"disponible":true,"stock":3}' | grep -q '"stock":3' && echo "  ✓ producto con stock" || falla "stock"
-[ "$(curl -s -o /dev/null -w '%{http_code}' -X POST $BASE/api/productos -H 'Content-Type: application/json' -d '{"id":"st-2","categoria":"audio","nombre":"x","precio":1,"stock":-1}' -b $J)" = 400 ] && echo "  ✓ stock negativo: 400" || falla "stock negativo"
+auth -X POST $BASE/api/productos -H 'Content-Type: application/json' -d '{"id":"st-1","categoria":"cargadores","nombre":"Parlante","precio":10,"disponible":true,"stock":3}' | grep -q '"stock":3' && echo "  ✓ producto con stock" || falla "stock"
+[ "$(curl -s -o /dev/null -w '%{http_code}' -X POST $BASE/api/productos -H 'Content-Type: application/json' -d '{"id":"st-2","categoria":"cargadores","nombre":"x","precio":1,"stock":-1}' -b $J)" = 400 ] && echo "  ✓ stock negativo: 400" || falla "stock negativo"
 PED='{"cliente":{"nombre":"Ana","telefono":"099 123 4567","correo":"Ana@Gmail.com","ciudad":"Cuenca"},"lineas":[{"id":"st-1","cant":3,"precio":0.01}]}'
 curl -sf -X POST $BASE/api/pedidos -d "$PED" | grep -q '"numero":1,"total":30' && echo "  ✓ pedido público con precio del catálogo" || falla "crear pedido"
 [ "$(curl -s -o /dev/null -w '%{http_code}' -X POST $BASE/api/pedidos -d '{"cliente":{"nombre":"A","telefono":"123","ciudad":"Q"},"lineas":[{"id":"st-1","cant":1}]}')" = 400 ] && echo "  ✓ teléfono inválido: 400" || falla "teléfono"

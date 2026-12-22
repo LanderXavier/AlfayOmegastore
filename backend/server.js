@@ -241,50 +241,22 @@ const enviarArchivo = (res, filepath, mime) => {
 };
 
 // --- Datos iniciales ---
+// Catálogo real: cargadores para laptops, MacBook y equipos USB-C, y cables USB-C.
 const PRODUCTOS_DEFAULT = [
-  { id: 'cel-basico-64', categoria: 'celulares', nombre: 'Celular 6,5" \u00b7 64 GB', precio: 129, disponible: true,
-    descripcion: 'Para WhatsApp, redes y llamadas sin complicarte. Bater\u00eda para todo el d\u00eda.',
-    detalles: ['Pantalla 6,5"', '64 GB / 4 GB RAM', 'Bater\u00eda 5000 mAh', 'Doble SIM'], imagen: null },
-  { id: 'cel-medio-128', categoria: 'celulares', nombre: 'Celular 6,7" \u00b7 128 GB', precio: 219, disponible: true,
-    descripcion: 'Buena c\u00e1mara y espacio de sobra para fotos y apps.',
-    detalles: ['Pantalla 6,7" 90 Hz', '128 GB / 6 GB RAM', 'C\u00e1mara 50 MP', 'Carga r\u00e1pida 33 W'], imagen: null },
-  { id: 'cel-alto-256', categoria: 'celulares', nombre: 'Celular 6,8" \u00b7 256 GB', precio: 449, disponible: false,
-    descripcion: 'Rendimiento alto para juegos, video y trabajo.',
-    detalles: ['Pantalla AMOLED 6,8"', '256 GB / 8 GB RAM', 'C\u00e1mara 108 MP', 'Carga r\u00e1pida 67 W'], imagen: null },
-  { id: 'cargador-33w', categoria: 'accesorios', nombre: 'Cargador r\u00e1pido USB-C 33 W', precio: 18, disponible: true,
-    descripcion: 'Carga tu celular en la mitad del tiempo. Incluye cable.',
-    detalles: ['Salida USB-C 33 W', 'Cable USB-C 1 m', 'Protecci\u00f3n de temperatura'], imagen: null },
-  { id: 'cable-usbc-2m', categoria: 'accesorios', nombre: 'Cable USB-C reforzado 2 m', precio: 8, disponible: true,
-    descripcion: 'Trenzado, para que no se rompa en la punta al mes.',
-    detalles: ['2 metros', 'Carga y datos', 'Recubrimiento trenzado'], imagen: null },
-  { id: 'powerbank-10k', categoria: 'accesorios', nombre: 'Bater\u00eda port\u00e1til 10 000 mAh', precio: 25, disponible: true,
-    descripcion: 'Dos cargas completas de celular en el bolsillo.',
-    detalles: ['10 000 mAh', 'USB-C + USB-A', 'Indicador de carga'], imagen: null },
-  { id: 'audifonos-bt', categoria: 'audio', nombre: 'Aud\u00edfonos inal\u00e1mbricos in-ear', precio: 29, disponible: true,
-    descripcion: 'Para el bus o el gym. Estuche con carga extra.',
-    detalles: ['Bluetooth 5.3', 'Hasta 24 h con estuche', 'Micr\u00f3fono para llamadas'], imagen: null },
-  { id: 'audifonos-diadema', categoria: 'audio', nombre: 'Aud\u00edfonos de diadema con cancelaci\u00f3n de ruido', precio: 79, disponible: true,
-    descripcion: 'Silencio para trabajar o estudiar donde sea.',
-    detalles: ['Cancelaci\u00f3n activa de ruido', 'Hasta 30 h', 'Plegables'], imagen: null },
-  { id: 'parlante-portatil', categoria: 'audio', nombre: 'Parlante port\u00e1til resistente al agua', precio: 45, disponible: true,
-    descripcion: 'Sonido fuerte, aguanta salpicaduras y lluvia.',
-    detalles: ['Bluetooth', 'Resistente al agua IPX7', 'Hasta 12 h'], imagen: null },
-  { id: 'mouse-inalambrico', categoria: 'oficina', nombre: 'Mouse inal\u00e1mbrico silencioso', precio: 14, disponible: true,
-    descripcion: 'Clic silencioso para la oficina o la casa.',
-    detalles: ['Receptor USB', 'Clic silencioso', 'Pila incluida'], imagen: null },
-  { id: 'teclado-combo', categoria: 'oficina', nombre: 'Combo teclado y mouse inal\u00e1mbrico', precio: 32, disponible: true,
-    descripcion: 'Teclado en espa\u00f1ol con \u00f1 y mouse, un solo receptor.',
-    detalles: ['Distribuci\u00f3n en espa\u00f1ol', 'Un receptor USB', 'Resistente a salpicaduras'], imagen: null },
-  { id: 'webcam-1080', categoria: 'oficina', nombre: 'C\u00e1mara web Full HD con micr\u00f3fono', precio: 35, disponible: false,
-    descripcion: 'Para clases y reuniones con imagen clara.',
-    detalles: ['1080p', 'Micr\u00f3fono integrado', 'Clip para monitor'], imagen: null },
+  { id: 'cargador-ugreen-100w', categoria: 'cargadores', nombre: 'Cargador UGREEN Uno 100W GaN USB-C 4 puertos con pantalla', precio: 75, disponible: true,
+    descripcion: 'Cargador de 100W con tecnología GaN para cargar hasta 4 equipos a la vez: laptop, celular y tablet.',
+    detalles: ['100W de potencia máxima', '4 puertos: 3 USB-C y 1 USB-A', 'Tecnología GaN'], imagen: null },
+  { id: 'cargador-dell-65w', categoria: 'cargadores', nombre: 'Cargador USB-C 65W para laptop Dell HA65NM170', precio: 21.9, disponible: true,
+    descripcion: 'Cargador alternativo USB-C de 65W para laptops Dell.',
+    detalles: ['65W por USB-C', 'Entrada 100 a 240V'], imagen: null },
+  { id: 'cable-ugreen-240w', categoria: 'cables', nombre: 'Cable UGREEN USB-C a USB-C 240W trenzado 2 m', precio: 22, disponible: true,
+    descripcion: 'Cable trenzado USB-C a USB-C de 240W para laptops, tablets y celulares de alta gama.',
+    detalles: ['240W de carga rápida', '2 metros', 'Recubrimiento trenzado'], imagen: null },
 ];
 
 const CATEGORIAS = [
-  { id: 'celulares', nombre: 'Celulares', icon: 'phone' },
-  { id: 'accesorios', nombre: 'Accesorios', icon: 'plug' },
-  { id: 'audio', nombre: 'Audio', icon: 'audio' },
-  { id: 'oficina', nombre: 'Casa y oficina', icon: 'desk' },
+  { id: 'cargadores', nombre: 'Cargadores', icon: 'plug' },
+  { id: 'cables', nombre: 'Cables', icon: 'cable' },
 ];
 
 // Inicializar archivos si no existen
