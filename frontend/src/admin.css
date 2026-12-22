@@ -212,12 +212,22 @@
 .filas--admins { margin-top: 0; }
 .fila--admin { grid-template-columns: 1fr auto; min-height: 64px; }
 .fila__tu { color: var(--gris-texto); font-weight: 600; }
+.fila--etiqueta { grid-template-columns: minmax(0, 1fr) auto; }
+.etiqueta-acciones { display: flex; align-items: center; justify-content: flex-end; gap: 8px; flex-wrap: wrap; }
+.etiqueta-editar { grid-column: 1 / -1; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.etiqueta-editar input {
+  flex: 1; min-width: 140px; height: 40px; padding: 0 12px; border: 1px solid var(--linea);
+  border-radius: var(--radio-ctrl); font: inherit; background: var(--blanco); color: var(--carbon);
+}
+.etiqueta-editar input:focus { outline: none; border-color: var(--carbon); box-shadow: 0 0 0 3px rgba(255, 90, 31, .35); }
+.etiqueta-editar .campo__error { width: 100%; }
 
 @media (max-width: 680px) {
   .top__yo { display: none; }
   .ajustes__grupo { grid-template-columns: 1fr; padding: 24px 0; }
   .fila--admin { grid-template-columns: 1fr; }
   .fila--admin > .btn, .fila--admin .borrar { justify-self: start; }
+  .etiqueta-acciones { justify-content: flex-start; }
 }
 @media (max-width: 900px) {
   .adm-cuerpo { grid-template-columns: minmax(0, 1fr); padding-inline: 0; }

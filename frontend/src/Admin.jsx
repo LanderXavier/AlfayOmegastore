@@ -16,7 +16,7 @@ const enviarJSON = (ruta, cuerpo) =>
 
 const SIN_RED = 'No pudimos conectar con el servidor de la tienda. Revisa tu internet o si el servidor está encendido.'
 const mensaje = (e) => (e.status ? e.message : SIN_RED)
-const catDe = (id) => CATEGORIAS.find((c) => c.id === id) || CATEGORIAS[0]
+const catDe = (id, categorias = CATEGORIAS) => categorias.find((c) => c.id === id) || categorias[0] || { nombre: '', icon: 'box' }
 const imagenUrl = (p) => p.imagen && `${API}/api/imagen/${encodeURIComponent(p.imagen)}`
 const cuando = (iso) => new Date(iso).toLocaleString('es-EC', { weekday: 'long', day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' })
 
@@ -164,7 +164,7 @@ function Login({ aviso, onEntrar }) {
 
 // Lo del día a día va en la barra de abajo (celular) y arriba del menú lateral (PC); los ajustes, aparte.
 const PRINCIPALES = [['pedidos', 'Pedidos', 'cart'], ['clientes', 'Clientes', 'users'], ['productos', 'Productos', 'box']]
-const AJUSTES = [['datos', 'Datos de la tienda', 'store'], ['admins', 'Administradores', 'key']]
+const AJUSTES = [['etiquetas', 'Etiquetas', 'tag'], ['datos', 'Datos de la tienda', 'store'], ['admins', 'Administradores', 'key']]
 const hrefDe = (id) => (id === 'pedidos' ? '/admin' : `/admin/${id}`)
 const Enlace = ({ id, nombre, icono, seccion }) => (
   <a href={hrefDe(id)} aria-current={seccion === id ? 'page' : undefined}><Icon name={icono} size={20} /><span>{nombre}</span></a>
@@ -172,6 +172,7 @@ const Enlace = ({ id, nombre, icono, seccion }) => (
 
 function Panel({ seccion, yo, onSalir, onVencida }) {
   const [productos, setProductos] = useState(null) // null = cargando
+  const [categorias, setCategorias] = useState(CATEGORIAS)
   const [errorLista, setErrorLista] = useState('')
   const [estado, setEstado] = useState(null) // null = cargando, false = error
   const [editando, setEditando] = useState(null) // null = cerrado, {} = nuevo
@@ -200,8 +201,10 @@ function Panel({ seccion, yo, onSalir, onVencida }) {
   }, [onVencida])
 
   const cargar = useCallback(() => {
-    api('/api/productos').then((d) => setProductos(d.productos.filter((p) => p?.id && typeof p.nombre === 'string' && Number.isFinite(p.precio)))) // uno dañado no debe tumbar el panel
-      .catch((e) => setErrorLista(mensaje(e)))
+    api('/api/productos').then((d) => {
+      if (Array.isArray(d.categorias) && d.categorias.some((c) => c?.id && c?.nombre)) setCategorias(d.categorias)
+      setProductos(d.productos.filter((p) => p?.id && typeof p.nombre === 'string' && Number.isFinite(p.precio))) // uno dañado no debe tumbar el panel
+    }).catch((e) => setErrorLista(mensaje(e)))
     api('/api/estado').then(setEstado).catch(() => setEstado(false))
   }, [])
   useEffect(() => { cargar() }, [cargar])
@@ -254,6 +257,7 @@ function Panel({ seccion, yo, onSalir, onVencida }) {
 
       <main className="adm-main">
         {seccion === 'mas' ? <Mas yo={yo} onSalir={onSalir} />
+          : seccion === 'etiquetas' ? <Etiquetas categorias={categorias} productos={productos} conSesion={conSesion} avisar={avisar} onCambio={setCategorias} />
           : seccion === 'datos' ? <DatosTienda conSesion={conSesion} avisar={avisar} />
           : seccion === 'admins' ? <Admins yo={yo} conSesion={conSesion} avisar={avisar} />
           : seccion === 'pedidos' ? <Pedidos conSesion={conSesion} avisar={avisar} onStock={cargar} />
@@ -297,11 +301,11 @@ function Panel({ seccion, yo, onSalir, onVencida }) {
               {lista.map((p) => (
                 <li key={p.id} className={`fila${p.disponible ? '' : ' fila--agotado'}`}>
                   <div className="fila__foto">
-                    {p.imagen ? <img src={imagenUrl(p)} alt="" width="64" height="64" loading="lazy" /> : <Icon name={catDe(p.categoria).icon} size={26} />}
+                    {p.imagen ? <img src={imagenUrl(p)} alt="" width="64" height="64" loading="lazy" /> : <Icon name={catDe(p.categoria, categorias).icon} size={26} />}
                   </div>
                   <div className="fila__info">
                     <p className="fila__nombre">{p.nombre}</p>
-                    <p className="fila__meta">{catDe(p.categoria).nombre} · <b>{precio(p.precio)}</b>{p.stock != null && <> · {p.stock} en stock</>}{!p.disponible && <> · <span className="fila__agotado">Agotado</span></>}</p>
+                    <p className="fila__meta">{catDe(p.categoria, categorias).nombre} · <b>{precio(p.precio)}</b>{p.stock != null && <> · {p.stock} en stock</>}{!p.disponible && <> · <span className="fila__agotado">Agotado</span></>}</p>
                   </div>
                   <label className="switch">
                     <input type="checkbox" role="switch" checked={p.disponible} onChange={() => alternar(p)} />
@@ -329,6 +333,7 @@ function Panel({ seccion, yo, onSalir, onVencida }) {
         <Editor
           key={editando.id || 'nuevo'}
           producto={editando}
+          categorias={categorias}
           conSesion={conSesion}
           onCerrar={cerrar}
           onGuardado={(p, nuevo) => {
@@ -347,6 +352,124 @@ function Panel({ seccion, yo, onSalir, onVencida }) {
       <div className={`toast${toast ? ' toast--on' : ''}${toast?.error ? ' toast--error' : ''}`} role="status" aria-live="polite">
         {toast?.texto}
       </div>
+    </div>
+  )
+}
+
+function Etiquetas({ categorias, productos, conSesion, avisar, onCambio }) {
+  const [nueva, setNueva] = useState('')
+  const [errorNuevo, setErrorNuevo] = useState('')
+  const [editando, setEditando] = useState(null)
+  const [nombreEdit, setNombreEdit] = useState('')
+  const [errorEdit, setErrorEdit] = useState('')
+  const [borrando, setBorrando] = useState(null)
+  const [ocupado, setOcupado] = useState('')
+
+  const agregar = async (e) => {
+    e.preventDefault()
+    setErrorNuevo('')
+    if (!nueva.trim()) return setErrorNuevo('Escribe un nombre para la etiqueta.')
+    setOcupado('agregar')
+    try {
+      const cat = await conSesion(() => enviarJSON('/api/categorias', { nombre: nueva.trim() }))
+      onCambio((l) => [...l, cat])
+      setNueva('')
+      avisar(`Etiqueta agregada: ${cat.nombre}.`)
+    } catch (err) { if (err.status !== 401) setErrorNuevo(mensaje(err)) }
+    setOcupado('')
+  }
+
+  const empezarEdicion = (c) => { setEditando(c.id); setNombreEdit(c.nombre); setErrorEdit(''); setBorrando(null) }
+
+  const renombrar = async (e, id) => {
+    e.preventDefault()
+    setErrorEdit('')
+    if (!nombreEdit.trim()) return setErrorEdit('Escribe un nombre para la etiqueta.')
+    setOcupado('editar')
+    try {
+      const cat = await conSesion(() => enviarJSON(`/api/categorias/${encodeURIComponent(id)}`, { nombre: nombreEdit.trim() }))
+      onCambio((l) => l.map((x) => (x.id === id ? cat : x)))
+      setEditando(null)
+      avisar(`Etiqueta renombrada: ${cat.nombre}.`)
+    } catch (err) { if (err.status !== 401) setErrorEdit(mensaje(err)) }
+    setOcupado('')
+  }
+
+  const borrar = async (id) => {
+    setOcupado('borrar')
+    try {
+      const cat = categorias.find((c) => c.id === id)
+      await conSesion(() => api(`/api/categorias/${encodeURIComponent(id)}`, { method: 'DELETE' }))
+      onCambio((l) => l.filter((c) => c.id !== id))
+      avisar(`Etiqueta eliminada: ${cat?.nombre || id}.`)
+    } catch (err) { if (err.status !== 401) avisar(mensaje(err), true) }
+    setBorrando(null)
+    setOcupado('')
+  }
+
+  return (
+    <div className="ajustes">
+      <section className="ajustes__grupo" aria-labelledby="t-etiquetas">
+        <div className="ajustes__leyenda">
+          <h2 id="t-etiquetas">Etiquetas del catálogo</h2>
+          <span>Son los filtros de la tienda y la etiqueta de cada producto. Si renombras una, los productos que la usan se actualizan solos.</span>
+        </div>
+        <div className="ajustes__campos">
+          {!categorias.length ? <p className="adm-cargando">Cargando…</p> : (
+            <ul className="filas filas--admins">
+              {categorias.map((c) => {
+                const usados = productos ? productos.filter((p) => p.categoria === c.id).length : null
+                return (
+                  <li key={c.id} className="fila fila--admin fila--etiqueta">
+                    {editando === c.id ? (
+                      <form className="etiqueta-editar" onSubmit={(e) => renombrar(e, c.id)} noValidate>
+                        <input value={nombreEdit} onChange={(e) => setNombreEdit(e.target.value)} maxLength={30}
+                          aria-label={`Nuevo nombre para ${c.nombre}`} autoFocus />
+                        <button className="btn btn--sm" disabled={!!ocupado}>{ocupado === 'editar' ? 'Guardando…' : 'Guardar'}</button>
+                        <button type="button" className="btn btn--sm btn--line" onClick={() => setEditando(null)} disabled={!!ocupado}>Cancelar</button>
+                        {errorEdit && <p className="campo__error" role="alert">{errorEdit}</p>}
+                      </form>
+                    ) : (
+                      <>
+                        <div className="fila__info">
+                          <p className="fila__nombre">{c.nombre}</p>
+                          <p className="fila__meta">{usados == null ? 'Contando productos…' : usados === 0 ? 'Sin productos' : `${usados} producto${usados === 1 ? '' : 's'}`}</p>
+                        </div>
+                        <div className="etiqueta-acciones">
+                          <button type="button" className="btn btn--sm btn--line" onClick={() => empezarEdicion(c)} disabled={!!ocupado}>Renombrar</button>
+                          {usados === 0 && (borrando === c.id ? (
+                            <div className="borrar" role="group" aria-label={`Confirmar eliminar ${c.nombre}`}>
+                              <button type="button" className="btn btn--sm btn--peligro" onClick={() => borrar(c.id)} disabled={!!ocupado}>{ocupado === 'borrar' ? 'Eliminando…' : 'Sí, eliminar'}</button>
+                              <button type="button" className="btn btn--sm btn--line" onClick={() => setBorrando(null)} disabled={!!ocupado}>No</button>
+                            </div>
+                          ) : (
+                            <button type="button" className="btn btn--sm btn--texto-peligro" onClick={() => setBorrando(c.id)} disabled={!!ocupado}>Eliminar</button>
+                          ))}
+                        </div>
+                      </>
+                    )}
+                  </li>
+                )
+              })}
+            </ul>
+          )}
+        </div>
+      </section>
+
+      <form className="ajustes__grupo" onSubmit={agregar} noValidate aria-labelledby="t-nueva-etiqueta">
+        <div className="ajustes__leyenda">
+          <h2 id="t-nueva-etiqueta">Agregar etiqueta</h2>
+          <span>Aparece como filtro en la tienda y como opción al crear o editar productos.</span>
+        </div>
+        <div className="ajustes__campos">
+          <label className="campo">
+            <span className="campo__t">Nombre</span>
+            <input value={nueva} onChange={(e) => setNueva(e.target.value)} maxLength={30} placeholder="Ej.: Cargadores GaN" />
+          </label>
+          {errorNuevo && <p className="aviso" role="alert">{errorNuevo}</p>}
+          <button className="btn" disabled={!!ocupado}>{ocupado === 'agregar' ? 'Agregando…' : 'Agregar etiqueta'}</button>
+        </div>
+      </form>
     </div>
   )
 }
@@ -381,12 +504,12 @@ function Mas({ yo, onSalir }) {
   )
 }
 
-function Editor({ producto, conSesion, onCerrar, onGuardado, onBorrado }) {
+function Editor({ producto, categorias, conSesion, onCerrar, onGuardado, onBorrado }) {
   const ref = useRef(null)
   const nuevo = !producto.id
   const [f, setF] = useState(() => ({
     nombre: producto.nombre || '',
-    categoria: producto.categoria || CATEGORIAS[0].id,
+    categoria: producto.categoria || categorias[0]?.id || '',
     precio: producto.precio != null ? String(producto.precio).replace('.', ',') : '',
     disponible: producto.disponible ?? true,
     stock: producto.stock != null ? String(producto.stock) : '',
@@ -529,9 +652,9 @@ function Editor({ producto, conSesion, onCerrar, onGuardado, onBorrado }) {
 
           <div className="dos">
             <label className="campo">
-              <span className="campo__t">Categoría</span>
+              <span className="campo__t">Etiqueta</span>
               <select value={f.categoria} onChange={campo('categoria')}>
-                {CATEGORIAS.map((c) => <option key={c.id} value={c.id}>{c.nombre}</option>)}
+                {categorias.map((c) => <option key={c.id} value={c.id}>{c.nombre}</option>)}
               </select>
             </label>
             <label className="campo">

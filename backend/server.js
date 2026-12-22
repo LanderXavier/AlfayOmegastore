@@ -6,6 +6,7 @@ const crypto = require('crypto');
 
 const DATA_DIR = process.env.DATA_DIR || path.join(__dirname, 'data');
 const FILE_PRODUCTOS = process.env.PRODUCTOS_FILE || path.join(DATA_DIR, 'productos.json');
+const FILE_CATEGORIAS = process.env.CATEGORIAS_FILE || path.join(DATA_DIR, 'categorias.json');
 const FILE_ESTADO = process.env.ESTADO_FILE || path.join(DATA_DIR, 'estado.json');
 const IMG_DIR = process.env.IMG_DIR || path.join(DATA_DIR, 'productos');
 const USER = process.env.ADMIN_USER || 'Lander';
@@ -39,7 +40,7 @@ function guardarImagen(buf, id) {
 function errorProducto(f, nuevo) {
   if ((nuevo || f.nombre !== undefined) && (typeof f.nombre !== 'string' || !f.nombre.trim() || f.nombre.length > 120)) return 'Falta el nombre del producto.';
   if ((nuevo || f.precio !== undefined) && !(Number(f.precio) > 0 && Number.isFinite(Number(f.precio)))) return 'El precio debe ser un número mayor que 0.';
-  if ((nuevo || f.categoria !== undefined) && !CATEGORIAS.some((c) => c.id === f.categoria)) return 'Elige una categoría.';
+  if ((nuevo || f.categoria !== undefined) && !leerCategorias().some((c) => c.id === f.categoria)) return 'Elige una categoría.';
   if (f.stock != null && !(Number.isInteger(f.stock) && f.stock >= 0 && f.stock < 1e6)) return 'El stock debe ser un número entero desde 0, o vacío para no llevar la cuenta.';
   return null;
 }
@@ -78,6 +79,16 @@ const guardarJSON = (file, data) => {
   fs.writeFileSync(file + '.tmp', JSON.stringify(data, null, 2));
   fs.renameSync(file + '.tmp', file);
 };
+
+// Las etiquetas viven en data/categorias.json y se administran desde el panel (/admin/etiquetas).
+const leerCategorias = () => {
+  const l = leerJSON(FILE_CATEGORIAS, CATEGORIAS_DEFAULT);
+  return Array.isArray(l) && l.length ? l : CATEGORIAS_DEFAULT;
+};
+const guardarCategorias = (l) => guardarJSON(FILE_CATEGORIAS, l);
+const slugCategoria = (nombre) => nombre.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
+  .replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 30);
+const nombreCategoria = (v) => (typeof v === 'string' ? v.trim().replace(/\s+/g, ' ') : '');
 
 const hash = (s) => crypto.createHash('sha256').update(s).digest();
 const FILE_ADMINS = process.env.ADMINS_FILE || path.join(DATA_DIR, 'usuarios.json');
@@ -254,7 +265,7 @@ const PRODUCTOS_DEFAULT = [
     detalles: ['240W de carga rápida', '2 metros', 'Recubrimiento trenzado'], imagen: null },
 ];
 
-const CATEGORIAS = [
+const CATEGORIAS_DEFAULT = [
   { id: 'cargadores', nombre: 'Cargadores', icon: 'plug' },
   { id: 'cables', nombre: 'Cables', icon: 'cable' },
 ];
@@ -262,6 +273,9 @@ const CATEGORIAS = [
 // Inicializar archivos si no existen
 if (!fs.existsSync(FILE_PRODUCTOS)) {
   guardarJSON(FILE_PRODUCTOS, PRODUCTOS_DEFAULT);
+}
+if (!fs.existsSync(FILE_CATEGORIAS)) {
+  guardarCategorias(CATEGORIAS_DEFAULT);
 }
 if (!fs.existsSync(FILE_ESTADO)) {
   guardarJSON(FILE_ESTADO, { abierta: false, actualizado: new Date().toISOString() });
@@ -287,7 +301,11 @@ const server = http.createServer(async (req, res) => {
   // --- PÚBLICO: Catálogo ---
   if (url === '/api/productos' && method === 'GET') {
     const data = leerJSON(FILE_PRODUCTOS, PRODUCTOS_DEFAULT);
-    return json(req, res, 200, { productos: data, categorias: CATEGORIAS }, cors);
+    return json(req, res, 200, { productos: data, categorias: leerCategorias() }, cors);
+  }
+
+  if (url === '/api/categorias' && method === 'GET') {
+    return json(req, res, 200, { categorias: leerCategorias() }, cors);
   }
 
   if (url.startsWith('/api/productos/') && method === 'GET') {
@@ -352,6 +370,48 @@ const server = http.createServer(async (req, res) => {
   const yo = autorizado(req);
   if (url === '/api/sesion' && method === 'GET') return json(req, res, yo ? 200 : 401, { ok: !!yo, usuario: yo, dueno: yo === USER }, cors);
   if (!yo) return json(req, res, 401, { error: 'Tu sesión terminó. Vuelve a entrar.' }, cors);
+
+  // --- ETIQUETAS (categorías del catálogo) ---
+  if (url === '/api/categorias' && method === 'POST') {
+    const nombre = nombreCategoria((await leerCuerpo(req)).nombre);
+    if (!nombre || nombre.length > 30) return json(req, res, 400, { error: 'La etiqueta debe tener entre 1 y 30 caracteres.' }, cors);
+    const id = slugCategoria(nombre);
+    if (!id) return json(req, res, 400, { error: 'Escribe una etiqueta con letras o números.' }, cors);
+    const categorias = leerCategorias();
+    if (categorias.some((c) => c.id === id || c.nombre.toLowerCase() === nombre.toLowerCase())) {
+      return json(req, res, 409, { error: 'Ya existe una etiqueta con ese nombre.' }, cors);
+    }
+    const nueva = { id, nombre, icon: 'box' };
+    categorias.push(nueva);
+    guardarCategorias(categorias);
+    return json(req, res, 200, nueva, cors);
+  }
+  if (url.startsWith('/api/categorias/') && method === 'POST') {
+    const id = decodeURIComponent(url.slice('/api/categorias/'.length));
+    const categorias = leerCategorias();
+    const categoria = categorias.find((c) => c.id === id);
+    if (!categoria) return json(req, res, 404, { error: 'Esa etiqueta no existe.' }, cors);
+    const nombre = nombreCategoria((await leerCuerpo(req)).nombre);
+    if (!nombre || nombre.length > 30) return json(req, res, 400, { error: 'La etiqueta debe tener entre 1 y 30 caracteres.' }, cors);
+    if (categorias.some((c) => c.id !== id && c.nombre.toLowerCase() === nombre.toLowerCase())) {
+      return json(req, res, 409, { error: 'Ya existe una etiqueta con ese nombre.' }, cors);
+    }
+    categoria.nombre = nombre;
+    guardarCategorias(categorias);
+    return json(req, res, 200, categoria, cors);
+  }
+  if (url.startsWith('/api/categorias/') && method === 'DELETE') {
+    const id = decodeURIComponent(url.slice('/api/categorias/'.length));
+    const categorias = leerCategorias();
+    const idx = categorias.findIndex((c) => c.id === id);
+    if (idx === -1) return json(req, res, 404, { error: 'Esa etiqueta no existe.' }, cors);
+    if (categorias.length <= 1) return json(req, res, 400, { error: 'Debe quedar al menos una etiqueta.' }, cors);
+    const usados = leerJSON(FILE_PRODUCTOS, PRODUCTOS_DEFAULT).filter((p) => p.categoria === id).length;
+    if (usados) return json(req, res, 400, { error: `No se puede borrar: ${usados} producto${usados === 1 ? '' : 's'} usan esta etiqueta.` }, cors);
+    categorias.splice(idx, 1);
+    guardarCategorias(categorias);
+    return json(req, res, 200, { ok: true }, cors);
+  }
 
   if (url === '/api/tienda' && method === 'POST') {
     const { tienda, error } = validarTienda(await leerCuerpo(req));

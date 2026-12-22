@@ -8,6 +8,7 @@ TEST_PORT=${PORT:-$((8080 + RANDOM % 1000))}
 
 D=$(mktemp -d)
 export PRODUCTOS_FILE=$D/productos.json
+export CATEGORIAS_FILE=$D/categorias.json
 export ESTADO_FILE=$D/estado.json
 export IMG_DIR=$D/productos
 export ADMINS_FILE=$D/usuarios.json TIENDA_FILE=$D/tienda.json PEDIDOS_FILE=$D/pedidos.json CLIENTES_FILE=$D/clientes.json
@@ -49,6 +50,15 @@ curl -sf $BASE/api/estado | grep -q '"abierta":true' && echo "  ✓ Estado abier
 
 echo "→ Probando GET /api/productos (público)..."
 curl -sf $BASE/api/productos | grep -q '"productos"' && echo "  ✓ Catálogo carga" || { echo "  ✗ Falló"; kill $P; exit 1; }
+curl -sf $BASE/api/productos | grep -q '"categorias"' && curl -sf $BASE/api/categorias | grep -q '"cargadores"' && echo "  ✓ Etiquetas desde data/categorias.json" || { echo "  ✗ etiquetas"; kill $P; exit 1; }
+
+echo "→ Probando etiquetas (CRUD con sesión)..."
+CAT=$(auth -X POST $BASE/api/categorias -H 'Content-Type: application/json' -d '{"nombre":"Etiquetas de prueba"}')
+echo "$CAT" | grep -q '"id":"etiquetas-de-prueba"' && echo "  ✓ Etiqueta creada" || { echo "  ✗ crear etiqueta"; kill $P; exit 1; }
+auth -X POST $BASE/api/categorias/etiquetas-de-prueba -H 'Content-Type: application/json' -d '{"nombre":"Prueba renombrada"}' | grep -q '"nombre":"Prueba renombrada"' && echo "  ✓ Etiqueta renombrada" || { echo "  ✗ renombrar etiqueta"; kill $P; exit 1; }
+[ "$(curl -s -o /dev/null -w '%{http_code}' -X POST $BASE/api/categorias -H 'Content-Type: application/json' -d '{"nombre":"Sin sesión"}')" = 401 ] && echo "  ✓ Etiquetas piden sesión" || { echo "  ✗ etiquetas sin sesión"; kill $P; exit 1; }
+auth -X DELETE $BASE/api/categorias/etiquetas-de-prueba >/dev/null && ! curl -sf $BASE/api/categorias | grep -q 'etiquetas-de-prueba' && echo "  ✓ Etiqueta vacía eliminada" || { echo "  ✗ borrar etiqueta"; kill $P; exit 1; }
+[ "$(curl -s -o /dev/null -w '%{http_code}' -b $J -X DELETE $BASE/api/categorias/cargadores)" = 400 ] && echo "  ✓ No borra una etiqueta en uso" || { echo "  ✗ etiqueta en uso se borró"; kill $P; exit 1; }
 
 echo "→ Probando POST /api/productos (crear con auth)..."
 NUEVO=$(auth -X POST $BASE/api/productos \

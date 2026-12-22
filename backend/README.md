@@ -25,6 +25,10 @@
 | `GET /api/estado` | público | `{abierta, actualizado}` |
 | `POST /api/estado` | sesión | `{"abierta": true/false}` |
 | `GET /api/productos` | público | `{productos, categorias}` |
+| `GET /api/categorias` | público | `{categorias}` (etiquetas del catálogo) |
+| `POST /api/categorias` | sesión | `{nombre}` crea una etiqueta y devuelve `{id, nombre, icon}` |
+| `POST /api/categorias/<id>` | sesión | `{nombre}` renombra la etiqueta sin cambiar su id (los productos la conservan) |
+| `DELETE /api/categorias/<id>` | sesión | borra una etiqueta solo si ningún producto la usa |
 | `GET /api/productos/<id>` | sesión | un producto |
 | `POST /api/imagenes` | sesión | cuerpo = bytes de una foto WebP/JPEG (≤ 2 MB, ya recortada 4:3 en el panel); devuelve `{imagen}` |
 | `POST /api/productos` | sesión | crear (JSON; `imagenes`: hasta 5 nombres devueltos por `/api/imagenes`, la primera es la portada y se copia en `imagen`; `originales` y `encuadres` en paralelo para volver a acomodar cada foto) |
@@ -38,7 +42,7 @@
 | `GET /api/imagen/<id>.webp\|.jpg` | público | imagen |
 | `GET /` | público | redirige a `PANEL_URL` (por defecto el panel en la tienda) |
 
-Si `productos.json` no existe, la API devuelve los 12 productos de ejemplo (`PRODUCTOS_DEFAULT`).
+Si `productos.json` no existe, la API devuelve unos productos de ejemplo (`PRODUCTOS_DEFAULT`). Las etiquetas viven aparte en `categorias.json` y se crean, renombran o borran desde `/admin/etiquetas`.
 
 ## Imágenes: sin sharp, a propósito
 
@@ -56,7 +60,7 @@ El CPU del servidor (AMD E1-1500) no tiene SSE4.2, y los binarios de `sharp` mue
 | `docker-compose.yml` | `app` (`node:20-alpine`, usuario 1000, healthcheck) + `tunnel` (cloudflared). |
 | `test.sh` | Pruebas con curl: `sh test.sh` (usa una clave de prueba, no la real). |
 | `.env.example` | Variables del `.env` del servidor. |
-| `data/` | `productos.json` (con `stock` opcional), `pedidos.json`, `clientes.json` (notas), `estado.json`, `tienda.json`, `usuarios.json`, `productos/` (imágenes). Ignorado por git; en el servidor es un volumen. |
+| `data/` | `productos.json` (con `stock` opcional), `categorias.json` (etiquetas), `pedidos.json`, `clientes.json` (notas), `estado.json`, `tienda.json`, `usuarios.json`, `productos/` (imágenes). Ignorado por git; en el servidor es un volumen. |
 
 ## Credenciales
 

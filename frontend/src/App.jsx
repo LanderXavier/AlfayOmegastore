@@ -10,7 +10,7 @@ import { useCatalogo } from './useCatalogo'
 import { mensajePedido } from './pedido'
 import Icon from './Icon'
 
-const catDe = (id) => CATEGORIAS.find((c) => c.id === id) || CATEGORIAS[0]
+const catDe = (categorias, id) => categorias.find((c) => c.id === id) || categorias[0] || CATEGORIAS[0]
 // El panel se descarga solo al entrar a /admin: no pesa en la tienda.
 const Admin = lazy(() => import('./Admin'))
 
@@ -68,25 +68,25 @@ function Estado({ estado }) {
 
 // Sin foto: el dato que decide la compra (primer detalle) en grande, en vez de un ícono suelto.
 // En miniaturas (carrito) el texto no se leería, ahí va el ícono de la categoría.
-function Foto({ p, grande, mini }) {
+function Foto({ p, categorias, grande, mini }) {
   return (
     <div className={`foto${grande ? ' foto--grande' : ''}${mini ? ' foto--mini' : ''}`}
       style={mini ? undefined : { viewTransitionName: `foto-${p.id}` }}>
       {p.imagen
         ? <img src={p.imagen} alt={p.nombre} width="800" height="600" loading={grande ? 'eager' : 'lazy'} />
         : mini
-          ? <Icon name={catDe(p.categoria).icon} size={30} />
+          ? <Icon name={catDe(categorias, p.categoria).icon} size={30} />
           : <span className="foto__dato" aria-hidden="true">{p.detalles[0]}</span>}
     </div>
   )
 }
 
-function Tarjeta({ p, onAgregar }) {
+function Tarjeta({ p, categorias, onAgregar }) {
   return (
     <li className={`card${p.disponible ? '' : ' card--agotado'}`}>
       <a href={`/p/${encodeURIComponent(p.id)}`} className="card__link">
-        <Foto p={p} />
-        <span className="card__cat">{catDe(p.categoria).nombre}</span>
+        <Foto p={p} categorias={categorias} />
+        <span className="card__cat">{catDe(categorias, p.categoria).nombre}</span>
         <h3>{p.nombre}</h3>
       </a>
       <div className="card__pie">
@@ -99,7 +99,7 @@ function Tarjeta({ p, onAgregar }) {
   )
 }
 
-function Catalogo({ productos, onAgregar }) {
+function Catalogo({ productos, categorias, onAgregar }) {
   const [busqueda, setBusqueda] = useState('')
   const [cat, setCat] = useState('todo')
   const [orden, setOrden] = useState('relevancia')
@@ -137,8 +137,8 @@ function Catalogo({ productos, onAgregar }) {
           </label>
         </div>
 
-        <div className="chips" role="group" aria-label="Filtrar por categoría">
-          {[{ id: 'todo', nombre: 'Todo' }, ...CATEGORIAS].map((c) => (
+        <div className="chips" role="group" aria-label="Filtrar por etiqueta">
+          {[{ id: 'todo', nombre: 'Todo' }, ...categorias].map((c) => (
             <button key={c.id} className="chip" aria-pressed={cat === c.id} onClick={() => setCat(c.id)}>
               {c.nombre}
             </button>
@@ -147,7 +147,7 @@ function Catalogo({ productos, onAgregar }) {
 
         {lista.length ? (
           <ul className="grid">
-            {lista.map((p) => <Tarjeta key={p.id} p={p} onAgregar={onAgregar} />)}
+            {lista.map((p) => <Tarjeta key={p.id} p={p} categorias={categorias} onAgregar={onAgregar} />)}
           </ul>
         ) : (
           <div className="vacio">
@@ -165,7 +165,7 @@ function Catalogo({ productos, onAgregar }) {
   )
 }
 
-function Producto({ p, onAgregar }) {
+function Producto({ p, categorias, onAgregar }) {
   const [foto, setFoto] = useState(0)
   if (!p) return (
     <section className="wrap ficha-vacia">
@@ -178,7 +178,7 @@ function Producto({ p, onAgregar }) {
       <a className="volver" href="/"><Icon name="back" size={18} /> Volver a la tienda</a>
       <div className="ficha__grid">
         <div className="galeria">
-          <Foto p={{ ...p, imagen: p.imagenes?.[foto] ?? p.imagen }} grande />
+          <Foto p={{ ...p, imagen: p.imagenes?.[foto] ?? p.imagen }} categorias={categorias} grande />
           {p.imagenes?.length > 1 && (
             <div className="galeria__minis">
               {p.imagenes.map((u, k) => (
@@ -190,7 +190,7 @@ function Producto({ p, onAgregar }) {
           )}
         </div>
         <div className="ficha__info">
-          <span className="card__cat">{catDe(p.categoria).nombre}</span>
+          <span className="card__cat">{catDe(categorias, p.categoria).nombre}</span>
           <h1>{p.nombre}</h1>
           <p className="ficha__precio precio">{precio(p.precio)}</p>
           <p className="ficha__desc">{p.descripcion}</p>
@@ -211,7 +211,7 @@ function Producto({ p, onAgregar }) {
   )
 }
 
-function Carrito({ abierto, cerrar, carrito, estado }) {
+function Carrito({ abierto, cerrar, carrito, categorias, estado }) {
   const ref = useRef(null)
   const [nombre, setNombre] = useState('')
   const [ciudad, setCiudad] = useState('')
@@ -270,7 +270,7 @@ function Carrito({ abierto, cerrar, carrito, estado }) {
           <ul className="lineas">
             {carrito.lineas.map(({ p, cant }) => (
               <li key={p.id} className="linea">
-                <Foto p={p} mini />
+                <Foto p={p} categorias={categorias} mini />
                 <div>
                   <p className="linea__nombre">{p.nombre}</p>
                   <p className="precio">{precio(p.precio * cant)}</p>
@@ -320,7 +320,7 @@ export default function App() {
 function Tienda({ ruta }) {
   const estado = useEstado()
   const tienda = useTienda()
-  const productos = useCatalogo()
+  const { productos, categorias } = useCatalogo()
   const carrito = useCarrito(productos)
   const [abierto, setAbierto] = useState(false)
   const [toast, setToast] = useState(null)
@@ -372,7 +372,7 @@ function Tienda({ ruta }) {
       </header>
 
       <main id="contenido">
-        {productoId && <Producto key={productoId} p={producto} onAgregar={agregar} />}
+        {productoId && <Producto key={productoId} p={producto} categorias={categorias} onAgregar={agregar} />}
         {/* La tienda queda montada (oculta) mientras ves una ficha: al volver conserva búsqueda y filtros. */}
         <div hidden={!!productoId}>
             <section className="hero">
@@ -382,7 +382,7 @@ function Tienda({ ruta }) {
               </div>
             </section>
 
-            <Catalogo productos={productos} onAgregar={agregar} />
+            <Catalogo productos={productos} categorias={categorias} onAgregar={agregar} />
 
             <section className="promesa">
               <div className="wrap">
@@ -427,7 +427,7 @@ function Tienda({ ruta }) {
         {toast && <>Agregado: <b>{toast}</b></>}
       </div>
 
-      <Carrito abierto={abierto} cerrar={() => setAbierto(false)} carrito={carrito} estado={estado} />
+      <Carrito abierto={abierto} cerrar={() => setAbierto(false)} carrito={carrito} categorias={categorias} estado={estado} />
     </>
   )
 }
