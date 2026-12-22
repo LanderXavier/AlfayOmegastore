@@ -1,54 +1,45 @@
-// Alfa y Omega Backend: API de productos + estado + panel de administración
+// Alfa y Omega Backend: API de productos + estado + panel de administración (SQLite)
 const http = require('http');
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
+const Database = require('better-sqlite3');
 
 const DATA_DIR = process.env.DATA_DIR || path.join(__dirname, 'data');
-const FILE_PRODUCTOS = process.env.PRODUCTOS_FILE || path.join(DATA_DIR, 'productos.json');
-const FILE_CATEGORIAS = process.env.CATEGORIAS_FILE || path.join(DATA_DIR, 'categorias.json');
-const FILE_ESTADO = process.env.ESTADO_FILE || path.join(DATA_DIR, 'estado.json');
+const DB_FILE = process.env.DB_FILE || path.join(DATA_DIR, 'alfayomega.db');
 const IMG_DIR = process.env.IMG_DIR || path.join(DATA_DIR, 'productos');
 const USER = process.env.ADMIN_USER || 'Lander';
 const PASS = process.env.ADMIN_PASSWORD;
-if (!PASS) { console.error('Falta ADMIN_PASSWORD'); process.exit(1); } // la clave solo vive en el .env del servidor
+if (!PASS) { console.error('Falta ADMIN_PASSWORD'); process.exit(1); }
 const ORIGINS = [
   'https://alfayomegastore.com',
   'https://www.alfayomegastore.com',
   'http://localhost:5173',
   'http://127.0.0.1:5173',
-  'http://localhost:5174' // si 5173 está ocupado
+  'http://localhost:5174'
 ];
 
 // --- Utilidades ---
-// El CPU de debian-lander (AMD E1, sin SSE4.2) no puede correr sharp: el panel convierte en el navegador
-// (WebP, o JPEG en Safari, que no codifica WebP) y aquí solo se comprueba el formato real y se guarda.
 const MAX_IMG = 2 * 1024 * 1024;
 const TIPOS_IMG = { webp: 'image/webp', jpg: 'image/jpeg' };
 function guardarImagen(buf, id) {
   const ext = buf.length > 12 && buf.toString('ascii', 0, 4) === 'RIFF' && buf.toString('ascii', 8, 12) === 'WEBP' ? 'webp'
     : buf.length > 3 && buf[0] === 0xFF && buf[1] === 0xD8 && buf[2] === 0xFF ? 'jpg' : null;
   if (!ext || buf.length > MAX_IMG) throw Object.assign(new Error('La imagen debe ser WebP o JPEG de 2 MB o menos'), { status: 400 });
-  // Nombre nuevo en cada subida: la imagen se sirve con caché inmutable, así cambiar la foto no deja la vieja en caché.
   const nombre = id + '-' + Date.now().toString(36) + '.' + ext;
   fs.mkdirSync(IMG_DIR, { recursive: true });
   fs.writeFileSync(path.join(IMG_DIR, nombre), buf);
   return nombre;
 }
 
-// Un producto sin nombre o sin precio rompe la tienda y el panel: se rechaza aquí. Al editar, solo se revisa lo que llega.
-function errorProducto(f, nuevo) {
-  if ((nuevo || f.nombre !== undefined) && (typeof f.nombre !== 'string' || !f.nombre.trim() || f.nombre.length > 120)) return 'Falta el nombre del producto.';
-  if ((nuevo || f.precio !== undefined) && !(Number(f.precio) > 0 && Number.isFinite(Number(f.precio)))) return 'El precio debe ser un número mayor que 0.';
-  if ((nuevo || f.categoria !== undefined) && !leerCategorias().some((c) => c.id === f.categoria)) return 'Elige una categoría.';
-  if (f.stock != null && !(Number.isInteger(f.stock) && f.stock >= 0 && f.stock < 1e6)) return 'El stock debe ser un número entero desde 0, o vacío para no llevar la cuenta.';
+function errorProducto(fields, nuevo) {
+  if ((nuevo || fields.nombre !== undefined) && (typeof fields.nombre !== 'string' || !fields.nombre.trim() || fields.nombre.length > 120)) return 'Falta el nombre del producto.';
+  if ((nuevo || fields.precio !== undefined) && !(Number(fields.precio) > 0 && Number.isFinite(Number(fields.precio)))) return 'El precio debe ser un número mayor que 0.';
+  if ((nuevo || fields.categoria !== undefined) && !db.prepare('SELECT 1 FROM categorias WHERE id = ?').get(fields.categoria)) return 'Elige una categoría.';
+  if (fields.stock != null && !(Number.isInteger(fields.stock) && fields.stock >= 0 && fields.stock < 1e6)) return 'El stock debe ser un número entero desde 0, o vacío para no llevar la cuenta.';
   return null;
 }
 
-// Productos viejos tienen solo "imagen"; los nuevos, "imagenes" (hasta 5, la primera es la portada).
-// Cada foto puede tener su original sin recortar y su encuadre, para volver a acomodarla en el panel.
-const fotosDe = (p) => p.imagenes || (p.imagen ? [p.imagen] : []);
-const archivosDe = (p) => [...fotosDe(p), ...(p.originales || []).filter(Boolean)];
 const ENTRE = (v, a, b) => typeof v === 'number' && v >= a && v <= b;
 const validarEncuadres = (l, n) => Array.from({ length: n }, (_, i) => {
   const e = Array.isArray(l) ? l[i] : null;
@@ -68,52 +59,23 @@ function validarFotos(lista) {
   return [...new Set(lista)];
 }
 
-const leerJSON = (file, fallback) => {
-  try { return JSON.parse(fs.readFileSync(file, 'utf8')); }
-  catch { return fallback; }
-};
-
-const guardarJSON = (file, data) => {
-  const dir = path.dirname(file);
-  if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
-  fs.writeFileSync(file + '.tmp', JSON.stringify(data, null, 2));
-  fs.renameSync(file + '.tmp', file);
-};
-
-// Las etiquetas viven en data/categorias.json y se administran desde el panel (/admin/etiquetas).
-const leerCategorias = () => {
-  const l = leerJSON(FILE_CATEGORIAS, CATEGORIAS_DEFAULT);
-  return Array.isArray(l) && l.length ? l : CATEGORIAS_DEFAULT;
-};
-const guardarCategorias = (l) => guardarJSON(FILE_CATEGORIAS, l);
-const slugCategoria = (nombre) => nombre.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
-  .replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 30);
-const nombreCategoria = (v) => (typeof v === 'string' ? v.trim().replace(/\s+/g, ' ') : '');
-
 const hash = (s) => crypto.createHash('sha256').update(s).digest();
-const FILE_ADMINS = process.env.ADMINS_FILE || path.join(DATA_DIR, 'usuarios.json');
-const FILE_TIENDA = process.env.TIENDA_FILE || path.join(DATA_DIR, 'tienda.json');
-
-// Administradores: el del .env es el dueño (no se borra, su clave se cambia en el servidor: nunca te quedas fuera).
-// Los demás viven en usuarios.json con la clave en scrypt (incluido en Node, sin dependencias).
-const leerAdmins = () => leerJSON(FILE_ADMINS, []);
 const scrypt = (clave, sal) => new Promise((ok, mal) => crypto.scrypt(clave, sal, 32, (e, k) => (e ? mal(e) : ok(k))));
 const cifrar = async (clave) => { const sal = crypto.randomBytes(16).toString('hex'); return 'scrypt$' + sal + '$' + (await scrypt(clave, sal)).toString('hex'); };
 async function verificar(usuario, clave) {
   if (usuario === USER) return crypto.timingSafeEqual(hash(clave), hash(PASS));
-  const a = leerAdmins().find((x) => x.usuario === usuario);
-  if (!a) { await scrypt(clave, 'relleno'); return false; } // mismo tiempo exista o no el usuario
+  const a = db.prepare('SELECT hash FROM admins WHERE usuario = ?').get(usuario);
+  if (!a) { await scrypt(clave, 'relleno'); return false; }
   const [, sal, h] = a.hash.split('$');
   return crypto.timingSafeEqual(await scrypt(clave, sal), Buffer.from(h, 'hex'));
 }
-// Huella de la clave actual: va dentro de la firma, así cambiar o borrar un admin cierra sus sesiones.
 const huella = (usuario) => {
   if (usuario === USER) return hash(PASS).toString('hex');
-  return leerAdmins().find((x) => x.usuario === usuario)?.hash || null;
-};
+  const a = db.prepare('SELECT hash FROM admins WHERE usuario = ?').get(usuario);
+  return a?.hash || null;
+}
 
-// Sesión: cookie "usuario.vence.firma" (HMAC). Nada en disco; cambiar ADMIN_PASSWORD cierra todas las sesiones.
-// Sin Basic auth: así todo intento pasa por el límite de /api/login.
+// Sesión: cookie "usuario.vence.firma" (HMAC)
 const LLAVE = crypto.createHmac('sha256', 'ayo-sesion').update(USER + ':' + PASS).digest();
 const DURACION_S = 30 * 24 * 3600;
 const firma = (u64, vence, h) => crypto.createHmac('sha256', LLAVE).update(u64 + '.' + vence + '.' + h).digest('base64url');
@@ -122,7 +84,6 @@ const crearSesion = (usuario) => {
   return u64 + '.' + vence + '.' + firma(u64, vence, huella(usuario));
 };
 const cookieSesion = (valor, maxAge) => `ayo_sesion=${valor}; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=${maxAge}`;
-// Devuelve el usuario de la sesión o null.
 const autorizado = (req) => {
   const m = (req.headers.cookie || '').match(/(?:^|;\s*)ayo_sesion=([\w-]+)\.(\d+)\.([\w-]+)/);
   if (!m) return null;
@@ -139,7 +100,7 @@ const leerCuerpo = (req, max = 1e4) => new Promise((ok) => {
   req.on('end', () => { try { ok(JSON.parse(body)); } catch { ok({}); } });
 });
 
-// Datos editables de la tienda. Los textos por defecto son los que la tienda trae en el código.
+// --- Datos editables de la tienda ---
 const TIENDA_DEFAULT = {
   whatsapp: '09xxxxxxxx', correo: 'xxxxx@alfayomegastore.com', instagram: 'xxxxx',
   titular: 'Tecnología para tu casa y tu trabajo.',
@@ -166,24 +127,22 @@ function validarTienda(d) {
 }
 
 // --- Pedidos (ERP) y clientes (CRM) ---
-const FILE_PEDIDOS = process.env.PEDIDOS_FILE || path.join(DATA_DIR, 'pedidos.json');
-const FILE_CLIENTES = process.env.CLIENTES_FILE || path.join(DATA_DIR, 'clientes.json');
 const ESTADOS_PEDIDO = ['nuevo', 'confirmado', 'enviado', 'entregado', 'cancelado'];
-const DESCONTADO = ['confirmado', 'enviado', 'entregado']; // en estos estados el pedido ya salió del stock
+const DESCONTADO = ['confirmado', 'enviado', 'entregado'];
 const texto = (v) => (typeof v === 'string' ? v.trim() : '');
 
 // El pedido llega del público: precios y nombres salen del catálogo, nunca del navegador.
-function armarPedido(d, productos) {
+function armarPedido(d) {
   const c = d.cliente || {};
   const nombre = texto(c.nombre), ciudad = texto(c.ciudad), telefono = texto(c.telefono).replace(/[\s-]/g, '');
   if (!nombre || nombre.length > 60) return { error: 'Escribe tu nombre.' };
   if (!/^0?9\d{8}$/.test(telefono)) return { error: 'Escribe tu WhatsApp, por ejemplo 0991234567.' };
   if (!ciudad || ciudad.length > 120) return { error: 'Escribe la ciudad y dirección de entrega.' };
-  // El correo es de respaldo por si el WhatsApp está mal. Se pide en la tienda; aquí se acepta vacío
-  // solo para que un carrito viejo abierto en un navegador no se quede trabado.
   const correo = texto(c.correo).toLowerCase();
   if (correo && (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(correo) || correo.length > 100)) return { error: 'Revisa tu correo, por ejemplo ana@gmail.com.' };
   if (!Array.isArray(d.lineas) || !d.lineas.length || d.lineas.length > 30) return { error: 'El carrito está vacío.' };
+
+  const productos = db.prepare('SELECT id, nombre, precio, disponible, stock FROM productos').all();
   const lineas = [];
   for (const l of d.lineas) {
     const p = productos.find((x) => x.id === l?.id);
@@ -196,26 +155,25 @@ function armarPedido(d, productos) {
   return { pedido: { cliente: { nombre, telefono: '0' + telefono.slice(-9), correo, ciudad }, lineas, total } };
 }
 
-// Mueve el stock al pasar un pedido de "no descontado" a "descontado" o al revés. stock null = sin control.
-function moverStock(productos, pedido, antes, despues) {
+// Mueve el stock al pasar un pedido de "no descontado" a "descontado" o al revés.
+function moverStock(pedido, antes, despues) {
   const signo = (DESCONTADO.includes(despues) ? 1 : 0) - (DESCONTADO.includes(antes) ? 1 : 0);
   if (!signo) return false;
+  const updateStock = db.prepare('UPDATE productos SET stock = MAX(0, stock - ? * ?), disponible = CASE WHEN stock - ? * ? > 0 THEN 1 ELSE 0 END WHERE id = ? AND stock IS NOT NULL');
   for (const l of pedido.lineas) {
-    const p = productos.find((x) => x.id === l.id);
-    if (!p || typeof p.stock !== 'number') continue;
-    p.stock = Math.max(0, p.stock - signo * l.cant);
-    p.disponible = p.stock > 0;
+    updateStock.run(signo, l.cant, signo, l.cant, l.id);
   }
   return true;
 }
 
-// Clientes: se arman desde los pedidos (por teléfono); en clientes.json solo viven las notas.
+// Clientes: se arman desde los pedidos (por teléfono); en clientes_notas solo viven las notas.
 function listaClientes() {
-  const notas = leerJSON(FILE_CLIENTES, {}), mapa = new Map();
-  for (const p of leerJSON(FILE_PEDIDOS, [])) {
-    const t = p.cliente.telefono;
-    const c = mapa.get(t) || { telefono: t, pedidos: 0, total: 0, notas: notas[t]?.notas || '' };
-    Object.assign(c, { nombre: p.cliente.nombre, ciudad: p.cliente.ciudad, correo: p.cliente.correo || c.correo || '', ultimo: p.creado }); // datos del pedido más reciente
+  const notasMap = new Map(db.prepare('SELECT telefono, notas FROM clientes_notas').all().map(r => [r.telefono, r.notas]));
+  const mapa = new Map();
+  for (const p of db.prepare('SELECT * FROM pedidos ORDER BY creado').all()) {
+    const t = p.cliente_telefono;
+    const c = mapa.get(t) || { telefono: t, pedidos: 0, total: 0, notas: notasMap.get(t) || '' };
+    Object.assign(c, { nombre: p.cliente_nombre, ciudad: p.cliente_ciudad, correo: p.cliente_correo || c.correo || '', ultimo: p.creado });
     c.pedidos++;
     if (p.estado !== 'cancelado') c.total = Math.round((c.total + p.total) * 100) / 100;
     mapa.set(t, c);
@@ -229,10 +187,9 @@ const corsPara = (origin) => ORIGINS.includes(origin)
       'Access-Control-Allow-Methods': 'GET,POST,DELETE,OPTIONS', 'Access-Control-Allow-Headers': 'Content-Type' }
   : {};
 
-// Máximo 10 intentos fallidos por IP cada 15 min: la clave es corta y el panel está en internet.
 const VENTANA = 15 * 60 * 1000;
 const fallos = new Map();
-const pedidosPorIp = new Map(); // máximo 10 pedidos por IP cada 15 min: el formulario es público
+const pedidosPorIp = new Map();
 const ipDe = (req) => req.headers['cf-connecting-ip'] || req.socket.remoteAddress;
 
 const json = (req, res, code, obj, extra = {}) => {
@@ -245,75 +202,156 @@ const json = (req, res, code, obj, extra = {}) => {
 const enviarArchivo = (res, filepath, mime) => {
   fs.readFile(filepath, (err, data) => {
     if (err) { res.writeHead(404); return res.end('No encontrado'); }
-    // CORS abierto: las fotos son públicas y el panel las vuelve a abrir en un canvas para reacomodarlas.
     res.writeHead(200, { 'Content-Type': mime, 'Cache-Control': 'public, max-age=31536000, immutable', 'Access-Control-Allow-Origin': '*' });
     res.end(data);
   });
 };
 
-// --- Datos iniciales ---
-// Catálogo real: cargadores para laptops, MacBook y equipos USB-C, y cables USB-C.
-const PRODUCTOS_DEFAULT = [
-  { id: 'cargador-ugreen-100w', categoria: 'cargadores', nombre: 'Cargador UGREEN Uno 100W GaN USB-C 4 puertos con pantalla', precio: 75, disponible: true,
-    descripcion: 'Cargador de 100W con tecnología GaN para cargar hasta 4 equipos a la vez: laptop, celular y tablet.',
-    detalles: ['100W de potencia máxima', '4 puertos: 3 USB-C y 1 USB-A', 'Tecnología GaN'], imagen: null },
-  { id: 'cargador-dell-65w', categoria: 'cargadores', nombre: 'Cargador USB-C 65W para laptop Dell HA65NM170', precio: 21.9, disponible: true,
-    descripcion: 'Cargador alternativo USB-C de 65W para laptops Dell.',
-    detalles: ['65W por USB-C', 'Entrada 100 a 240V'], imagen: null },
-  { id: 'cable-ugreen-240w', categoria: 'cables', nombre: 'Cable UGREEN USB-C a USB-C 240W trenzado 2 m', precio: 22, disponible: true,
-    descripcion: 'Cable trenzado USB-C a USB-C de 240W para laptops, tablets y celulares de alta gama.',
-    detalles: ['240W de carga rápida', '2 metros', 'Recubrimiento trenzado'], imagen: null },
-];
+// --- Inicializar base de datos ---
+if (!fs.existsSync(DATA_DIR)) fs.mkdirSync(DATA_DIR, { recursive: true });
+if (!fs.existsSync(IMG_DIR)) fs.mkdirSync(IMG_DIR, { recursive: true });
 
-const CATEGORIAS_DEFAULT = [
-  { id: 'cargadores', nombre: 'Cargadores', icon: 'plug' },
-  { id: 'cables', nombre: 'Cables', icon: 'cable' },
-];
+const db = new Database(DB_FILE);
+db.pragma('journal_mode = WAL');
+db.pragma('foreign_keys = ON');
 
-// Inicializar archivos si no existen
-if (!fs.existsSync(FILE_PRODUCTOS)) {
-  guardarJSON(FILE_PRODUCTOS, PRODUCTOS_DEFAULT);
-}
-if (!fs.existsSync(FILE_CATEGORIAS)) {
-  guardarCategorias(CATEGORIAS_DEFAULT);
-}
-if (!fs.existsSync(FILE_ESTADO)) {
-  guardarJSON(FILE_ESTADO, { abierta: false, actualizado: new Date().toISOString() });
-}
-if (!fs.existsSync(IMG_DIR)) {
-  fs.mkdirSync(IMG_DIR, { recursive: true });
+// Preparar statements frecuentes
+const stmt = {
+  // Categorías
+  categoriasAll: db.prepare('SELECT id, nombre, icon FROM categorias ORDER BY nombre'),
+  categoriaGet: db.prepare('SELECT id, nombre, icon FROM categorias WHERE id = ?'),
+  categoriaInsert: db.prepare('INSERT INTO categorias (id, nombre, icon) VALUES (?, ?, ?)'),
+  categoriaUpdate: db.prepare('UPDATE categorias SET nombre = ? WHERE id = ?'),
+  categoriaDelete: db.prepare('DELETE FROM categorias WHERE id = ?'),
+  categoriaCountProductos: db.prepare('SELECT COUNT(*) as c FROM productos WHERE categoria_id = ?'),
+
+  // Productos
+  productosAll: db.prepare('SELECT * FROM productos ORDER BY nombre'),
+  productosPublic: db.prepare('SELECT id, categoria_id as categoria, nombre, precio, disponible, stock, descripcion, detalles, imagenes, imagen FROM productos WHERE disponible = 1 ORDER BY nombre'),
+  productoGet: db.prepare('SELECT * FROM productos WHERE id = ?'),
+  productoInsert: db.prepare(`
+    INSERT INTO productos (id, categoria_id, nombre, precio, disponible, stock, descripcion, detalles, imagenes, originales, encuadres, imagen)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+  `),
+  productoUpdate: db.prepare(`
+    UPDATE productos SET
+      categoria_id = COALESCE(?, categoria_id),
+      nombre = COALESCE(?, nombre),
+      precio = COALESCE(?, precio),
+      disponible = COALESCE(?, disponible),
+      stock = COALESCE(?, stock),
+      descripcion = COALESCE(?, descripcion),
+      detalles = COALESCE(?, detalles),
+      imagenes = COALESCE(?, imagenes),
+      originales = COALESCE(?, originales),
+      encuadres = COALESCE(?, encuadres),
+      imagen = COALESCE(?, imagen),
+      actualizado = datetime('now')
+    WHERE id = ?
+  `),
+  productoDelete: db.prepare('DELETE FROM productos WHERE id = ?'),
+  productoUpdateStock: db.prepare('UPDATE productos SET stock = MAX(0, stock - ? * ?), disponible = CASE WHEN stock - ? * ? > 0 THEN 1 ELSE 0 END WHERE id = ? AND stock IS NOT NULL'),
+  productoExists: db.prepare('SELECT 1 FROM productos WHERE id = ?'),
+
+  // Estado
+  estadoGet: db.prepare('SELECT abierta, actualizado FROM estado WHERE id = 1'),
+  estadoSet: db.prepare('UPDATE estado SET abierta = ?, actualizado = datetime("now") WHERE id = 1'),
+
+  // Tienda
+  tiendaGet: db.prepare('SELECT whatsapp, correo, instagram, titular, bajada, promesa, promesaNota, cierreTitulo, cierreTexto FROM tienda WHERE id = 1'),
+  tiendaSet: db.prepare(`
+    UPDATE tienda SET
+      whatsapp = ?, correo = ?, instagram = ?,
+      titular = ?, bajada = ?, promesa = ?, promesaNota = ?,
+      cierreTitulo = ?, cierreTexto = ?, actualizado = datetime('now')
+    WHERE id = 1
+  `),
+
+  // Admins
+  adminsAll: db.prepare('SELECT usuario, creado, creado_por FROM admins ORDER BY creado'),
+  adminGet: db.prepare('SELECT hash FROM admins WHERE usuario = ?'),
+  adminInsert: db.prepare('INSERT INTO admins (usuario, hash, creado, creado_por) VALUES (?, ?, datetime("now"), ?)'),
+  adminDelete: db.prepare('DELETE FROM admins WHERE usuario = ?'),
+  adminUpdateHash: db.prepare('UPDATE admins SET hash = ? WHERE usuario = ?'),
+
+  // Pedidos
+  pedidosAll: db.prepare('SELECT * FROM pedidos ORDER BY creado DESC'),
+  pedidoGet: db.prepare('SELECT * FROM pedidos WHERE numero = ?'),
+  pedidoInsert: db.prepare(`
+    INSERT INTO pedidos (numero, cliente_nombre, cliente_telefono, cliente_correo, cliente_ciudad, lineas, total, estado, creado)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, datetime("now"))
+  `),
+  pedidoUpdate: db.prepare('UPDATE pedidos SET estado = ?, actualizado = datetime("now"), por = ? WHERE numero = ?'),
+  pedidoMaxNumero: db.prepare('SELECT MAX(numero) as max FROM pedidos'),
+
+  // Clientes notas
+  clienteNotasGet: db.prepare('SELECT notas FROM clientes_notas WHERE telefono = ?'),
+  clienteNotasSet: db.prepare('INSERT INTO clientes_notas (telefono, notas, actualizado) VALUES (?, ?, datetime("now")) ON CONFLICT(telefono) DO UPDATE SET notas = excluded.notas, actualizado = datetime("now")'),
+
+  // Imágenes (para validar existencia)
+  imagenExists: db.prepare('SELECT 1 FROM productos WHERE imagenes LIKE ? OR imagen = ?'),
+};
+
+// --- Helpers para productos ---
+function rowToProducto(row) {
+  if (!row) return null;
+  return {
+    ...row,
+    categoria: row.categoria_id,
+    disponible: !!row.disponible,
+    stock: row.stock ?? null,
+    detalles: JSON.parse(row.detalles || '[]'),
+    imagenes: JSON.parse(row.imagenes || '[]'),
+    originales: JSON.parse(row.originales || '[]'),
+    encuadres: JSON.parse(row.encuadres || '[]'),
+  };
 }
 
-// El panel es parte de la app React de la tienda (alfayomegastore.com/admin); aquí solo vive la API.
+function rowToProductoPublic(row) {
+  if (!row) return null;
+  return {
+    id: row.id,
+    categoria: row.categoria_id,
+    nombre: row.nombre,
+    precio: row.precio,
+    disponible: !!row.disponible,
+    stock: row.stock ?? null,
+    descripcion: row.descripcion,
+    detalles: JSON.parse(row.detalles || '[]'),
+    imagenes: JSON.parse(row.imagenes || '[]'),
+    imagen: row.imagen,
+  };
+}
+
+// El panel es parte de la app React de la tienda
 const PANEL_URL = process.env.PANEL_URL || 'https://alfayomegastore.com/admin';
 
 // --- Servidor HTTP ---
 const server = http.createServer(async (req, res) => {
-  res.setHeader('X-Robots-Tag', 'noindex'); // la API no es para Google: lo público es alfayomegastore.com
+  res.setHeader('X-Robots-Tag', 'noindex');
   const url = req.url.split('?')[0];
   const method = req.method;
   const origin = req.headers.origin;
   const cors = corsPara(origin);
 
-  // CORS preflight
   if (method === 'OPTIONS') { res.writeHead(204, cors); return res.end(); }
 
   // --- PÚBLICO: Catálogo ---
   if (url === '/api/productos' && method === 'GET') {
-    const data = leerJSON(FILE_PRODUCTOS, PRODUCTOS_DEFAULT);
-    return json(req, res, 200, { productos: data, categorias: leerCategorias() }, cors);
+    const productos = stmt.productosPublic.all().map(rowToProductoPublic);
+    const categorias = stmt.categoriasAll.all();
+    return json(req, res, 200, { productos, categorias }, cors);
   }
 
   if (url === '/api/categorias' && method === 'GET') {
-    return json(req, res, 200, { categorias: leerCategorias() }, cors);
+    return json(req, res, 200, { categorias: stmt.categoriasAll.all() }, cors);
   }
 
   if (url.startsWith('/api/productos/') && method === 'GET') {
     const id = url.split('/')[3];
-    const data = leerJSON(FILE_PRODUCTOS, PRODUCTOS_DEFAULT);
-    const p = data.find(x => x.id === id);
+    const p = stmt.productoGet.get(id);
     if (!p) return json(req, res, 404, { error: 'No encontrado' }, cors);
-    return json(req, res, 200, p, cors);
+    return json(req, res, 200, rowToProductoPublic(p), cors);
   }
 
   // Imágenes
@@ -327,8 +365,8 @@ const server = http.createServer(async (req, res) => {
 
   // --- PÚBLICO: Estado ---
   if (url === '/api/estado' && method === 'GET') {
-    const data = leerJSON(FILE_ESTADO, { abierta: false, actualizado: null });
-    return json(req, res, 200, data, cors);
+    const data = stmt.estadoGet.get() || { abierta: false, actualizado: null };
+    return json(req, res, 200, { abierta: !!data.abierta, actualizado: data.actualizado }, cors);
   }
 
   // --- Sesión ---
@@ -349,21 +387,23 @@ const server = http.createServer(async (req, res) => {
   if (url === '/api/logout' && method === 'POST') return json(req, res, 200, { ok: true }, { ...cors, 'Set-Cookie': cookieSesion('', 0) });
 
   if (url === '/' && method === 'GET') { res.writeHead(302, { Location: PANEL_URL }); return res.end(); }
-  if (url === '/api/tienda' && method === 'GET') return json(req, res, 200, { ...TIENDA_DEFAULT, ...leerJSON(FILE_TIENDA, {}) }, cors);
+  if (url === '/api/tienda' && method === 'GET') {
+    const t = stmt.tiendaGet.get() || TIENDA_DEFAULT;
+    return json(req, res, 200, t, cors);
+  }
 
   if (url === '/api/pedidos' && method === 'POST') {
     const ip = ipDe(req);
     const v = pedidosPorIp.get(ip);
     const g = v && Date.now() - v.desde < VENTANA ? v : { n: 0, desde: Date.now() };
     if (g.n >= 10) return json(req, res, 429, { error: 'Demasiados pedidos seguidos. Escríbenos directo por WhatsApp.' }, cors);
-    const { pedido, error } = armarPedido(await leerCuerpo(req, 2e4), leerJSON(FILE_PRODUCTOS, PRODUCTOS_DEFAULT));
+    const { pedido, error } = armarPedido(await leerCuerpo(req, 2e4));
     if (error) return json(req, res, 400, { error }, cors);
     g.n++; pedidosPorIp.set(ip, g);
-    const pedidos = leerJSON(FILE_PEDIDOS, []);
-    const nuevo = { numero: pedidos.reduce((m, p) => Math.max(m, p.numero), 0) + 1, creado: new Date().toISOString(), estado: 'nuevo', ...pedido };
-    pedidos.push(nuevo);
-    guardarJSON(FILE_PEDIDOS, pedidos);
-    return json(req, res, 200, { numero: nuevo.numero, total: nuevo.total }, cors);
+    const maxNum = stmt.pedidoMaxNumero.get();
+    const numero = (maxNum?.max || 0) + 1;
+    stmt.pedidoInsert.run(numero, pedido.cliente.nombre, pedido.cliente.telefono, pedido.cliente.correo, pedido.cliente.ciudad, JSON.stringify(pedido.lineas), pedido.total, 'nuevo');
+    return json(req, res, 200, { numero, total: pedido.total }, cors);
   }
 
   // --- AUTENTICADO ---
@@ -373,103 +413,86 @@ const server = http.createServer(async (req, res) => {
 
   // --- ETIQUETAS (categorías del catálogo) ---
   if (url === '/api/categorias' && method === 'POST') {
-    const nombre = nombreCategoria((await leerCuerpo(req)).nombre);
+    const nombre = (await leerCuerpo(req)).nombre?.trim().replace(/\s+/g, ' ') || '';
     if (!nombre || nombre.length > 30) return json(req, res, 400, { error: 'La etiqueta debe tener entre 1 y 30 caracteres.' }, cors);
-    const id = slugCategoria(nombre);
+    const id = nombre.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 30);
     if (!id) return json(req, res, 400, { error: 'Escribe una etiqueta con letras o números.' }, cors);
-    const categorias = leerCategorias();
-    if (categorias.some((c) => c.id === id || c.nombre.toLowerCase() === nombre.toLowerCase())) {
-      return json(req, res, 409, { error: 'Ya existe una etiqueta con ese nombre.' }, cors);
-    }
-    const nueva = { id, nombre, icon: 'box' };
-    categorias.push(nueva);
-    guardarCategorias(categorias);
-    return json(req, res, 200, nueva, cors);
+    if (stmt.categoriaGet.get(id)) return json(req, res, 409, { error: 'Ya existe una etiqueta con ese nombre.' }, cors);
+    stmt.categoriaInsert.run(id, nombre, 'box');
+    return json(req, res, 200, { id, nombre, icon: 'box' }, cors);
   }
   if (url.startsWith('/api/categorias/') && method === 'POST') {
     const id = decodeURIComponent(url.slice('/api/categorias/'.length));
-    const categorias = leerCategorias();
-    const categoria = categorias.find((c) => c.id === id);
-    if (!categoria) return json(req, res, 404, { error: 'Esa etiqueta no existe.' }, cors);
-    const nombre = nombreCategoria((await leerCuerpo(req)).nombre);
+    if (!stmt.categoriaGet.get(id)) return json(req, res, 404, { error: 'Esa etiqueta no existe.' }, cors);
+    const nombre = (await leerCuerpo(req)).nombre?.trim().replace(/\s+/g, ' ') || '';
     if (!nombre || nombre.length > 30) return json(req, res, 400, { error: 'La etiqueta debe tener entre 1 y 30 caracteres.' }, cors);
-    if (categorias.some((c) => c.id !== id && c.nombre.toLowerCase() === nombre.toLowerCase())) {
+    if (db.prepare('SELECT 1 FROM categorias WHERE id != ? AND LOWER(nombre) = LOWER(?)').get(id, nombre)) {
       return json(req, res, 409, { error: 'Ya existe una etiqueta con ese nombre.' }, cors);
     }
-    categoria.nombre = nombre;
-    guardarCategorias(categorias);
-    return json(req, res, 200, categoria, cors);
+    stmt.categoriaUpdate.run(nombre, id);
+    return json(req, res, 200, { id, nombre, icon: 'box' }, cors);
   }
   if (url.startsWith('/api/categorias/') && method === 'DELETE') {
     const id = decodeURIComponent(url.slice('/api/categorias/'.length));
-    const categorias = leerCategorias();
-    const idx = categorias.findIndex((c) => c.id === id);
-    if (idx === -1) return json(req, res, 404, { error: 'Esa etiqueta no existe.' }, cors);
-    if (categorias.length <= 1) return json(req, res, 400, { error: 'Debe quedar al menos una etiqueta.' }, cors);
-    const usados = leerJSON(FILE_PRODUCTOS, PRODUCTOS_DEFAULT).filter((p) => p.categoria === id).length;
+    if (!stmt.categoriaGet.get(id)) return json(req, res, 404, { error: 'Esa etiqueta no existe.' }, cors);
+    if (stmt.categoriasAll.all().length <= 1) return json(req, res, 400, { error: 'Debe quedar al menos una etiqueta.' }, cors);
+    const usados = stmt.categoriaCountProductos.get(id).c;
     if (usados) return json(req, res, 400, { error: `No se puede borrar: ${usados} producto${usados === 1 ? '' : 's'} usan esta etiqueta.` }, cors);
-    categorias.splice(idx, 1);
-    guardarCategorias(categorias);
+    stmt.categoriaDelete.run(id);
     return json(req, res, 200, { ok: true }, cors);
   }
 
   if (url === '/api/tienda' && method === 'POST') {
     const { tienda, error } = validarTienda(await leerCuerpo(req));
     if (error) return json(req, res, 400, { error }, cors);
-    guardarJSON(FILE_TIENDA, tienda);
+    stmt.tiendaSet.run(tienda.whatsapp, tienda.correo, tienda.instagram, tienda.titular, tienda.bajada, tienda.promesa, tienda.promesaNota, tienda.cierreTitulo, tienda.cierreTexto);
     return json(req, res, 200, tienda, cors);
   }
 
   // --- ADMINISTRADORES ---
-  const listaAdmins = () => [{ usuario: USER, dueno: true }, ...leerAdmins().map(({ usuario, creado, creadoPor }) => ({ usuario, creado, creadoPor }))];
-  if (url === '/api/admins' && method === 'GET') return json(req, res, 200, listaAdmins(), cors);
+  if (url === '/api/admins' && method === 'GET') {
+    const lista = [{ usuario: USER, dueno: true }, ...stmt.adminsAll.all().map(({ usuario, creado, creado_por }) => ({ usuario, creado, creadoPor: creado_por }))];
+    return json(req, res, 200, lista, cors);
+  }
   if (url === '/api/admins' && method === 'POST') {
     const d = await leerCuerpo(req);
     const usuario = typeof d.usuario === 'string' ? d.usuario.trim() : '';
     if (!/^[\w.-]{3,30}$/.test(usuario)) return json(req, res, 400, { error: 'El usuario debe tener de 3 a 30 letras, números, punto, guion o guion bajo, sin espacios.' }, cors);
     if (typeof d.clave !== 'string' || d.clave.length < 5 || d.clave.length > 200) return json(req, res, 400, { error: 'La clave debe tener al menos 5 caracteres.' }, cors);
-    const admins = leerAdmins();
-    if (usuario === USER || admins.some((a) => a.usuario === usuario)) return json(req, res, 409, { error: 'Ese usuario ya existe.' }, cors);
-    admins.push({ usuario, hash: await cifrar(d.clave), creado: new Date().toISOString(), creadoPor: yo });
-    guardarJSON(FILE_ADMINS, admins);
-    return json(req, res, 200, listaAdmins(), cors);
+    if (usuario === USER || stmt.adminGet.get(usuario)) return json(req, res, 409, { error: 'Ese usuario ya existe.' }, cors);
+    stmt.adminInsert.run(usuario, await cifrar(d.clave), yo);
+    return json(req, res, 200, [{ usuario: USER, dueno: true }, ...stmt.adminsAll.all().map(({ usuario, creado, creado_por }) => ({ usuario, creado, creadoPor: creado_por }))], cors);
   }
   if (url.startsWith('/api/admins/') && method === 'DELETE') {
     const usuario = decodeURIComponent(url.slice('/api/admins/'.length));
     if (usuario === USER) return json(req, res, 400, { error: 'El dueño no se puede borrar.' }, cors);
     if (usuario === yo) return json(req, res, 400, { error: 'No puedes borrarte a ti mismo. Pídeselo a otro administrador.' }, cors);
-    const admins = leerAdmins();
-    if (!admins.some((a) => a.usuario === usuario)) return json(req, res, 404, { error: 'Ese usuario no existe.' }, cors);
-    guardarJSON(FILE_ADMINS, admins.filter((a) => a.usuario !== usuario));
-    return json(req, res, 200, listaAdmins(), cors);
+    if (!stmt.adminGet.get(usuario)) return json(req, res, 404, { error: 'Ese usuario no existe.' }, cors);
+    stmt.adminDelete.run(usuario);
+    return json(req, res, 200, [{ usuario: USER, dueno: true }, ...stmt.adminsAll.all().map(({ usuario, creado, creado_por }) => ({ usuario, creado, creadoPor: creado_por }))], cors);
   }
   if (url === '/api/clave' && method === 'POST') {
     if (yo === USER) return json(req, res, 400, { error: 'La clave del dueño se cambia en el .env del servidor.' }, cors);
     const d = await leerCuerpo(req);
     if (typeof d.actual !== 'string' || !(await verificar(yo, d.actual))) return json(req, res, 400, { error: 'Tu clave actual no es esa.' }, cors);
     if (typeof d.nueva !== 'string' || d.nueva.length < 5 || d.nueva.length > 200) return json(req, res, 400, { error: 'La clave nueva debe tener al menos 5 caracteres.' }, cors);
-    const admins = leerAdmins();
-    admins.find((a) => a.usuario === yo).hash = await cifrar(d.nueva);
-    guardarJSON(FILE_ADMINS, admins);
-    // la huella cambió: la sesión vieja ya no vale, se entrega una nueva
+    stmt.adminUpdateHash.run(await cifrar(d.nueva), yo);
     return json(req, res, 200, { ok: true }, { ...cors, 'Set-Cookie': cookieSesion(crearSesion(yo), DURACION_S) });
   }
 
   // --- PEDIDOS Y CLIENTES ---
-  // shortcut: se devuelven todos los pedidos de una vez; paginar si algún día pasan de unos miles.
-  if (url === '/api/pedidos' && method === 'GET') return json(req, res, 200, leerJSON(FILE_PEDIDOS, []).reverse(), cors);
+  if (url === '/api/pedidos' && method === 'GET') return json(req, res, 200, stmt.pedidosAll.all(), cors);
   if (url.startsWith('/api/pedidos/') && method === 'POST') {
     const numero = Number(url.split('/')[3]);
     const { estado } = await leerCuerpo(req);
     if (!ESTADOS_PEDIDO.includes(estado)) return json(req, res, 400, { error: 'Estado de pedido inválido.' }, cors);
-    const pedidos = leerJSON(FILE_PEDIDOS, []);
-    const p = pedidos.find((x) => x.numero === numero);
+    const p = stmt.pedidoGet.get(numero);
     if (!p) return json(req, res, 404, { error: 'Ese pedido no existe.' }, cors);
-    const productos = leerJSON(FILE_PRODUCTOS, PRODUCTOS_DEFAULT);
-    if (moverStock(productos, p, p.estado, estado)) guardarJSON(FILE_PRODUCTOS, productos);
-    Object.assign(p, { estado, actualizado: new Date().toISOString(), por: yo });
-    guardarJSON(FILE_PEDIDOS, pedidos);
-    return json(req, res, 200, p, cors);
+    if (moverStock(p, p.estado, estado)) {
+      // stock actualizado en moverStock
+    }
+    stmt.pedidoUpdate.run(estado, yo, numero);
+    return json(req, res, 200, { ...p, estado, actualizado: new Date().toISOString(), por: yo }, cors);
   }
   if (url === '/api/clientes' && method === 'GET') return json(req, res, 200, listaClientes(), cors);
   if (url.startsWith('/api/clientes/') && method === 'POST') {
@@ -477,15 +500,11 @@ const server = http.createServer(async (req, res) => {
     const { notas } = await leerCuerpo(req);
     if (typeof notas !== 'string' || notas.length > 1000) return json(req, res, 400, { error: 'Las notas van hasta 1000 caracteres.' }, cors);
     if (!listaClientes().some((c) => c.telefono === tel)) return json(req, res, 404, { error: 'Ese cliente no existe.' }, cors);
-    const todas = leerJSON(FILE_CLIENTES, {});
-    todas[tel] = { notas: notas.trim() };
-    guardarJSON(FILE_CLIENTES, todas);
+    stmt.clienteNotasSet.run(tel, notas.trim());
     return json(req, res, 200, { telefono: tel, notas: notas.trim() }, cors);
   }
 
   // --- PRODUCTOS (CRUD) ---
-  // Cada foto se sube sola (ya recortada y comprimida en el panel) y el producto guarda la lista de nombres.
-  // shortcut: una foto subida cuyo producto nunca se guarda queda huérfana en disco; limpiar si algún día pesa.
   if (url === '/api/imagenes' && method === 'POST') {
     const chunks = [];
     let total = 0;
@@ -503,11 +522,8 @@ const server = http.createServer(async (req, res) => {
     catch (e) { return json(req, res, e.status || 500, { error: e.status ? e.message : 'Error interno' }, cors); }
   }
 
-async function handleProductoCreate(fields, res, cors) {
-    const productos = leerJSON(FILE_PRODUCTOS, PRODUCTOS_DEFAULT);
-    const id = fields.id || 'prod-' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
-    if (!/^[\w-]{1,60}$/.test(id)) return json(req, res, 400, { error: 'ID inválido: solo letras, números, - y _' }, cors);
-    if (fields.id && productos.find(p => p.id === id)) {
+  async function handleProductoCreate(fields, res, cors) {
+    if (stmt.productoExists.get(fields.id)) {
       return json(req, res, 409, { error: 'El ID ya existe' }, cors);
     }
     const error = errorProducto(fields, true);
@@ -515,22 +531,21 @@ async function handleProductoCreate(fields, res, cors) {
     const imagenes = validarFotos(fields.imagenes) || [];
     const originales = validarOriginales(fields.originales, imagenes.length);
     const nuevo = {
-      id,
-      categoria: fields.categoria,
+      id: fields.id || 'prod-' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6),
+      categoria_id: fields.categoria,
       nombre: fields.nombre,
       precio: Number(fields.precio),
-      disponible: fields.disponible === 'true' || fields.disponible === true,
+      disponible: fields.disponible === 'true' || fields.disponible === true ? 1 : 0,
       stock: fields.stock ?? null,
       descripcion: fields.descripcion || '',
-      detalles: typeof fields.detalles === 'string' ? JSON.parse(fields.detalles) : (fields.detalles || []),
-      imagenes,
-      originales,
-      encuadres: validarEncuadres(fields.encuadres, imagenes.length),
-      imagen: imagenes[0] || null // tiendas con la versión vieja en caché leen solo esta
+      detalles: JSON.stringify(typeof fields.detalles === 'string' ? JSON.parse(fields.detalles) : (fields.detalles || [])),
+      imagenes: JSON.stringify(imagenes),
+      originales: JSON.stringify(originales),
+      encuadres: JSON.stringify(validarEncuadres(fields.encuadres, imagenes.length)),
+      imagen: imagenes[0] || null
     };
-    productos.push(nuevo);
-    guardarJSON(FILE_PRODUCTOS, productos);
-    return json(req, res, 200, nuevo, cors);
+    stmt.productoInsert.run(nuevo.id, nuevo.categoria_id, nuevo.nombre, nuevo.precio, nuevo.disponible, nuevo.stock, nuevo.descripcion, nuevo.detalles, nuevo.imagenes, nuevo.originales, nuevo.encuadres, nuevo.imagen);
+    return json(req, res, 200, rowToProducto(stmt.productoGet.get(nuevo.id)), cors);
   }
 
   if (url.startsWith('/api/productos/') && method === 'POST') {
@@ -538,46 +553,49 @@ async function handleProductoCreate(fields, res, cors) {
     catch (e) { return json(req, res, e.status || 500, { error: e.status ? e.message : 'Error interno' }, cors); }
   }
 
-async function handleProductoUpdate(id, fields, res, cors) {
-    const productos = leerJSON(FILE_PRODUCTOS, PRODUCTOS_DEFAULT);
-    const idx = productos.findIndex(p => p.id === id);
-    if (idx === -1) return json(req, res, 404, { error: 'No encontrado' }, cors);
+  async function handleProductoUpdate(id, fields, res, cors) {
+    const actual = stmt.productoGet.get(id);
+    if (!actual) return json(req, res, 404, { error: 'No encontrado' }, cors);
     const error = errorProducto(fields, false);
     if (error) return json(req, res, 400, { error }, cors);
-    const antes = archivosDe(productos[idx]);
+    const imagenesAntes = JSON.parse(actual.imagenes || '[]');
     const nuevas = validarFotos(fields.imagenes);
-    const imagenes = nuevas ?? fotosDe(productos[idx]);
-    const originales = nuevas ? validarOriginales(fields.originales, imagenes.length) : (productos[idx].originales || Array(imagenes.length).fill(null));
-    const encuadres = nuevas ? validarEncuadres(fields.encuadres, imagenes.length) : (productos[idx].encuadres || Array(imagenes.length).fill(null));
-    const actualizado = {
-      ...productos[idx],
-      categoria: fields.categoria ?? productos[idx].categoria,
-      nombre: fields.nombre ?? productos[idx].nombre,
-      precio: fields.precio !== undefined ? Number(fields.precio) : productos[idx].precio,
-      disponible: fields.disponible !== undefined ? (fields.disponible === 'true' || fields.disponible === true) : productos[idx].disponible,
-      stock: fields.stock !== undefined ? fields.stock : (productos[idx].stock ?? null),
-      descripcion: fields.descripcion ?? productos[idx].descripcion,
-      detalles: fields.detalles ? (typeof fields.detalles === 'string' ? JSON.parse(fields.detalles) : fields.detalles) : productos[idx].detalles,
-      imagenes,
-      originales,
-      encuadres,
-      imagen: imagenes[0] || null
-    };
-    productos[idx] = actualizado;
-    guardarJSON(FILE_PRODUCTOS, productos);
-    const quedan = archivosDe(actualizado);
-    borrarFotos(antes.filter(n => !quedan.includes(n))); // después de guardar: si algo falla antes, no se pierde ninguna foto
-    return json(req, res, 200, actualizado, cors);
+    const imagenes = nuevas ?? imagenesAntes;
+    const originales = nuevas ? validarOriginales(fields.originales, imagenes.length) : JSON.parse(actual.originales || '[]');
+    const encuadres = nuevas ? validarEncuadres(fields.encuadres, imagenes.length) : JSON.parse(actual.encuadres || '[]');
+
+    const disponible = fields.disponible !== undefined ? (fields.disponible === 'true' || fields.disponible === true ? 1 : 0) : actual.disponible;
+    const stock = fields.stock !== undefined ? fields.stock : actual.stock;
+
+    stmt.productoUpdate.run(
+      fields.categoria ?? null,
+      fields.nombre ?? null,
+      fields.precio !== undefined ? Number(fields.precio) : null,
+      disponible !== actual.disponible ? disponible : null,
+      stock !== actual.stock ? stock : null,
+      fields.descripcion ?? null,
+      fields.detalles ? JSON.stringify(typeof fields.detalles === 'string' ? JSON.parse(fields.detalles) : fields.detalles) : null,
+      nuevas ? JSON.stringify(imagenes) : null,
+      nuevas ? JSON.stringify(originales) : null,
+      nuevas ? JSON.stringify(encuadres) : null,
+      nuevas ? (imagenes[0] || null) : null,
+      id
+    );
+
+    const actualizado = stmt.productoGet.get(id);
+    if (nuevas) {
+      const quedan = JSON.parse(actualizado.imagenes || '[]');
+      borrarFotos(imagenesAntes.filter(n => !quedan.includes(n)));
+    }
+    return json(req, res, 200, rowToProducto(actualizado), cors);
   }
 
   if (url.startsWith('/api/productos/') && method === 'DELETE') {
     const id = url.split('/')[3];
-    const productos = leerJSON(FILE_PRODUCTOS, PRODUCTOS_DEFAULT);
-    const idx = productos.findIndex(p => p.id === id);
-    if (idx === -1) return json(req, res, 404, { error: 'No encontrado' }, cors);
-    const [p] = productos.splice(idx, 1);
-    guardarJSON(FILE_PRODUCTOS, productos);
-    borrarFotos(archivosDe(p));
+    const p = stmt.productoGet.get(id);
+    if (!p) return json(req, res, 404, { error: 'No encontrado' }, cors);
+    stmt.productoDelete.run(id);
+    borrarFotos(JSON.parse(p.imagenes || '[]').concat(JSON.parse(p.originales || '[]')).filter(Boolean));
     return json(req, res, 200, { ok: true }, cors);
   }
 
@@ -589,9 +607,8 @@ async function handleProductoUpdate(id, fields, res, cors) {
       try {
         const { abierta } = JSON.parse(body);
         if (typeof abierta !== 'boolean') throw 0;
-        const e = { abierta, actualizado: new Date().toISOString() };
-        guardarJSON(FILE_ESTADO, e);
-        json(req, res, 200, e, cors);
+        stmt.estadoSet.run(abierta ? 1 : 0);
+        json(req, res, 200, { abierta, actualizado: new Date().toISOString() }, cors);
       } catch { json(req, res, 400, { error: 'Se espera {"abierta": true|false}' }, cors); }
     });
     return;
@@ -602,4 +619,4 @@ async function handleProductoUpdate(id, fields, res, cors) {
 });
 
 const PORT = process.env.PORT || 8080;
-server.listen(PORT, () => console.log(`Backend Alfa y Omega en :${PORT}`));
+server.listen(PORT, () => console.log(`Backend Alfa y Omega (SQLite) en :${PORT}`));

@@ -1,0 +1,32 @@
+# Imagen de test para Alfa y Omega Backend
+FROM python:3.12-slim
+
+WORKDIR /app
+
+# Instalar dependencias del sistema para tests
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    curl \
+    sqlite3 \
+    coreutils \
+    lsof \
+    && rm -rf /var/lib/apt/lists/*
+
+# Copiar requirements e instalar
+COPY requirements.txt .
+RUN pip install --no-cache-dir -r requirements.txt
+
+# Copiar código
+COPY app/ ./app/
+COPY data/ ./data/
+COPY test.sh ./test.sh
+RUN chmod +x test.sh
+
+# Usuario no-root
+RUN useradd -m -u 1000 appuser && \
+    mkdir -p /data/productos && \
+    chown -R appuser:appuser /app /data
+USER appuser
+
+EXPOSE 8080
+
+CMD ["bash", "-c", "echo 'Use docker run --rm alfayomega-test bash test.sh'"]

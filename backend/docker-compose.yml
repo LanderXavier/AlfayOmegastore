@@ -1,21 +1,19 @@
 services:
   app:
-    image: node:20-alpine
-    user: "1000:1000" # dueño de ./data en el servidor; sin root
+    build: .
+    user: "1000:1000"  # dueño de ./data en el servidor; sin root
     working_dir: /app
-    command: node server.js
     volumes:
-      - ./server.js:/app/server.js:ro
       - ./data:/data
     environment:
       ADMIN_USER: ${ADMIN_USER:-Lander}
       ADMIN_PASSWORD: ${ADMIN_PASSWORD}
-      DATA_DIR: /data # aquí van productos, estado, tienda, usuarios e imágenes
-      PORT: 8080
+      DATA_DIR: /data
+      PANEL_URL: https://alfayomegastore.com/admin
     restart: unless-stopped
     # Healthcheck para que el tunnel sepa cuándo está listo
     healthcheck:
-      test: ["CMD", "wget", "-q", "--spider", "http://localhost:8080/api/estado"]
+      test: ["CMD", "wget", "-q", "--spider", "http://localhost:8080/health"]
       interval: 30s
       timeout: 5s
       retries: 3
