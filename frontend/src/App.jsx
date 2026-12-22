@@ -10,7 +10,7 @@ import { useCatalogo } from './useCatalogo'
 import { mensajePedido } from './pedido'
 import Icon from './Icon'
 
-const catDe = (id) => CATEGORIAS.find((c) => c.id === id)
+const catDe = (id) => CATEGORIAS.find((c) => c.id === id) || CATEGORIAS[0]
 // El panel se descarga solo al entrar a /admin: no pesa en la tienda.
 const Admin = lazy(() => import('./Admin'))
 
